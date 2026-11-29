@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Project skills live in `.claude/skills/<name>/SKILL.md` (Claude Code and Cursor both read this folder). Before a task one covers, read it: `verify` (checks before finishing), `add-source` (corpus entries), `write-adr` (design decisions), `add-migration` (schema changes).
+
 ## Before changing code
 - Read the relevant code, tests, and documentation before editing.
 - Check `docs/decisions/` when a task touches an established design decision.
