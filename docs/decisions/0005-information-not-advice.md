@@ -1,5 +1,5 @@
 # 0005 · Information, not advice
-Status: accepted (replaces "Built for practitioners, not applicants")
+Status: accepted (replaces "Built for practitioners, not applicants"; audience settled by 0019: practitioners first)
 
 ## Context
 First users will be applicants and students arriving from Reddit and similar communities.

@@ -9,7 +9,7 @@ order; when each is built is decided as the work proceeds.
 **Current today:** ingest of the law and a starter set of pages, links between segments,
 and named authority levels. Everything else is Planned.
 
-Scope: docs/product-brief.md. Decisions: docs/decisions/.
+Scope: docs/product-brief.md. Decisions: docs/decisions/. Current MVP direction: ADR 0019.
 
 ## 1. Purpose and scope
 The system answers practitioners' questions about Canadian immigration and citizenship
@@ -203,7 +203,7 @@ reason embedding does not (ADR 0010).
 | Workflow checkpoints | Postgres, in tables created by LangGraph's Postgres checkpointer | Planned |
 | Eval cases | `evals/cases/*.yaml` in git, written by a human | Planned |
 | Eval results | Postgres; each run records git SHA, config, model versions, corpus snapshot id | Planned |
-| Corpus snapshots for evals | Private Azure Blob container (ADR 0008) | Planned |
+| Corpus snapshots for evals | Private object store, choice deferred (ADRs 0008, 0018) | Planned |
 | Government page text | Never in git. Raw payloads live on the version row in Postgres | Current |
 
 **Key shapes** (conceptual; migrations hold the detail)
@@ -392,13 +392,13 @@ Comparisons that decide whether a feature stays:
 
 | | Development | CI | Eval job | Deployed |
 | --- | --- | --- | --- | --- |
-| Database | Postgres 17 + pgvector in a local container | Postgres service container, fixture data | Service container restored from a corpus snapshot | Azure Database for PostgreSQL Flexible Server |
-| Models | Azure Foundry via `az login` | Fakes only | Azure Foundry via OIDC | Azure Foundry via managed identity |
-| Runs | On demand | Every pull request | Retrieval metrics on PRs touching `src/` or `evals/`; judged metrics on `main` and on demand; weekly against a fresh snapshot | Container Apps (API) + Container Apps Job (nightly ingest) |
+| Database | Postgres 17 + pgvector in a local container | Postgres service container, fixture data | Service container restored from a corpus snapshot | Neon Postgres with pgvector, free tier (ADR 0018) |
+| Models | Anthropic Claude + Voyage via API keys in `.env` | Fakes only | Same models, keys from CI secrets | Same models, keys from the host's secret store |
+| Runs | On demand | Every pull request | Retrieval metrics on PRs touching `src/` or `evals/`; judged metrics on `main` and on demand; weekly against a fresh snapshot | One FastAPI service on Render or Fly (API + UI); ingest as a scheduled job |
 
 Development and CI are Current. The eval job and deployment are Planned.
 
-**Deployment.** `azd up` with Bicep. Migrations run before the new revision takes
+**Deployment.** Free tier for the pilot; the host is Open (ADR 0018). Migrations run before the new revision takes
 traffic, and follow expand-then-contract, so the running revision keeps working. The
 LangGraph checkpointer's `setup()` runs in the same step.
 
@@ -411,7 +411,7 @@ LangGraph checkpointer's `setup()` runs in the same step.
 - The API is stateless. Ingest never runs inside request handling.
 - The demo scales to zero (cold starts are acceptable). The product deployment keeps at
   least one replica.
-- Database backups use Flexible Server's automated backups.
+- Database backups use the database host's automated backups.
 - A bad page cannot go half-live: each source switches to its new version in one
   transaction, and rollback switches it back.
 
@@ -420,7 +420,7 @@ LangGraph checkpointer's `setup()` runs in the same step.
 - daily spend cap computed from `answers.cost_usd`, which returns a clear "try again
   tomorrow" error when reached
 - per-run limits on new pages, embedding spend and corpus size
-- budget alert on the resource group
+- spend alerts on the model provider accounts
 - incremental ingest
 
 **Fetching.** An identifying user agent, robots.txt respected, one request per second per
@@ -434,7 +434,6 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
   decided before public launch.
 
 **Secrets:**
-- Entra authentication wherever it is supported.
 - No keys in the repository.
 - GitHub secret scanning with push protection.
 
@@ -459,7 +458,7 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 ## 9. Decisions and open questions
 **Accepted and built:**
 - 0001 Single service on Postgres with pgvector
-- 0004 Local database, cloud models, fake providers in tests
+- 0004 Local database, cloud models, fake providers in tests (models and hosting superseded by 0018)
 - 0009 Source registry, versions and change detection
 - 0010 Segments form a tree; embedding is decoupled from ingest
 - 0011 Named authority levels replace the three tiers (the order itself is proposed)
@@ -476,6 +475,8 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - 0014 Lists that need exact matching are lookup tables
 - 0015 All programs are covered, each at a stated readiness level
 - 0017 Links are used for gap notices and coverage first
+- 0018 Models are Anthropic Claude and Voyage; hosting is free tier
+- 0019 The MVP is cited Q&A on PGWP for practitioners; everything else is staged by trigger
 
 **Proposed:**
 - 0016 A domain graph of requirements, with every fact tied to a quote
@@ -484,7 +485,6 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - Tracing backend.
 - Question retention period and redaction.
 - Authentication provider (blocks the product frontend).
-- The audience: the brief says licensed practitioners; 0005 says applicants come first.
 
 **Open, needing a practitioner:**
 - Confirmation of the authority order, and precedence between the Regulations and
@@ -504,7 +504,6 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - The row key for each lookup table, and whether each list is in its page or loaded by
   script.
 - A parser for Canada Gazette pages.
-- Whether the reranker endpoint supports Entra authentication.
 - Checklist contract and thread expiry.
 
 **Open:**
