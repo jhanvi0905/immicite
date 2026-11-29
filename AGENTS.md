@@ -1,5 +1,9 @@
 # AGENTS.md
 
+Current direction: ADRs 0018 (models and hosting) and 0019 (MVP scope and staging). Read them before planning work.
+
+Project skills live in `.claude/skills/<name>/SKILL.md` (Claude Code and Cursor both read this folder). Before a task one covers, read it: `verify` (checks before finishing), `add-source` (corpus entries), `write-adr` (design decisions), `add-migration` (schema changes).
+
 ## Before changing code
 - Read the relevant code, tests, and documentation before editing.
 - Check `docs/decisions/` when a task touches an established design decision.

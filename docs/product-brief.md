@@ -171,8 +171,14 @@ detection and high-stakes.
 | Eval leakage | Questions written by a human, before retrieval is built, plus a held-out set |
 
 ## Delivery
-The phases give the intended order. When each item is built is decided as the work
-proceeds, and nothing here is a date.
+**MVP first (ADR 0019).** Cited Q&A on PGWP for practitioners in
+our own web app, hosted on free tiers. Done when citations meet their targets. Research
+mode, the checklist (approve, then correct, then ask for missing facts), change impact (rule
+diffs, then saved answers, then client files) and the MCP server each wait for an
+observable trigger. Programs are added one at a time.
+
+The phases below give the longer-term order. When each item is built is decided as the
+work proceeds, and nothing here is a date.
 
 **Phase 1, core.** Skeleton · schema · law ingestion (IRPA, IRPR) with XML
 cross-references · first 25 eval cases · baseline retrieval · hybrid search and reference

@@ -1,5 +1,5 @@
 # 0004 · Local database, cloud models, fake providers in tests
-Status: accepted
+Status: superseded by 0018 (models and hosting); local database and fake providers in tests still hold
 
 ## Context
 Development happens on an 8 GB laptop where local models are impractical. Published

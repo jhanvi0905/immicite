@@ -1,5 +1,5 @@
 # 0015 · All programs are covered, each at a stated readiness level
-Status: accepted, not yet built
+Status: accepted, not yet built (amended by 0019: programs added one at a time, PGWP first)
 
 ## Context
 The product was scoped to three programs. Practitioners handle every program, and a tool
