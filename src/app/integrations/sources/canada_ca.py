@@ -115,18 +115,31 @@ class _Builder:
             if link is not None:
                 self.sections[-1].links.append(link)
 
+        if tag in CELL_TAGS:
+            self._emit(" | " + self._cell(element))
+            return
         if tag == "li":
             self._emit("\n" + "  " * (list_depth - 1) + "- ")
-        elif tag in CELL_TAGS:
-            self._emit(" | ")
         elif tag in BLOCK_TAGS:
             self._emit("\n")
-        self._emit(element.text)
+        self._emit_text(element.text)
         for child in element:
             self.walk(child, list_depth + (tag in ("ul", "ol")))
-            self._emit(child.tail)
+            self._emit_text(child.tail)
         if tag in BLOCK_TAGS:
             self._emit("\n")
+
+    def _cell(self, element: html.HtmlElement) -> str:
+        """A table cell on one line, so its row stays one line. Blocks inside are joined by '; '."""
+        section = self.sections[-1]
+        row_parts, section.parts = section.parts, []
+        self._emit_text(element.text)
+        for child in element:
+            self.walk(child)
+            self._emit_text(child.tail)
+        lines = _clean(section.parts).split("\n")
+        section.parts = row_parts
+        return "; ".join(line.strip().removeprefix("- ") for line in lines)
 
     def _is_skipped(self, element: html.HtmlElement) -> bool:
         return (
@@ -185,6 +198,11 @@ class _Builder:
     def _emit(self, text: str | None) -> None:
         if text:
             self.sections[-1].parts.append(text)
+
+    def _emit_text(self, text: str | None) -> None:
+        # Line breaks in the HTML source are formatting; only block tags start a new line.
+        if text:
+            self._emit(re.sub(r"\s+", " ", text))
 
 
 def _inline(element: html.HtmlElement) -> str:

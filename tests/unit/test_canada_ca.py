@@ -126,6 +126,51 @@ def test_tables_and_lower_headings_stay_in_the_body(segments):
     )
 
 
+def test_line_breaks_in_the_html_source_do_not_break_the_text(segments):
+    assert segments["ircc-services-widget-permit#exemptions/toys"].body == (
+        "Toys need no permit under subparagraph 205(c)(ii); see requirements, "
+        "the instructions, Quebec or email us."
+    )
+
+
+def test_each_table_row_is_one_line_even_when_cells_hold_blocks():
+    page = b"""<html><body><main><h2>Approval</h2>
+    <table>
+      <thead><tr>
+        <th scope="col">Field</th>
+        <th scope="col">Input</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td>Case type</td>
+          <td>56 - Widget permit</td>
+        </tr>
+        <tr>
+          <td>Duration</td>
+          <td><p>Set by the instructions below.</p></td>
+        </tr>
+        <tr>
+          <td>Fees</td>
+          <td>
+            <ul>
+              <li>processing fee</li>
+              <li>holder fee</li>
+            </ul>
+            <p>See the <a href="/fees.html">fee list</a>.</p>
+          </td>
+        </tr>
+      </tbody>
+    </table></main></body></html>"""
+    approval = parse(SOURCE, page).segments[0]
+    assert approval.body == (
+        "Field | Input\n"
+        "Case type | 56 - Widget permit\n"
+        "Duration | Set by the instructions below.\n"
+        "Fees | processing fee; holder fee; See the fee list."
+    )
+    assert [link.text for link in approval.links] == ["fee list"]
+
+
 def test_page_furniture_is_left_out(segments):
     text = " ".join(s.body for s in segments.values())
     for furniture in ("Language selection", "Apply", "On this page", "Date modified", "About this"):
