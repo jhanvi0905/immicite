@@ -102,8 +102,9 @@ class LinkResolver:
         if section is None:
             return TargetClass.LAW, None
         number = section.group(1)
-        # The address stops at the section. The link's words often name the clause.
-        labels = re.search(rf"(?<![\w.]){re.escape(number)}{_LABELS}", text)
+        # The address stops at the section. The link's words often name the clause,
+        # sometimes after the law's own prefix: "paragraph R186(w)".
+        labels = re.search(rf"(?<![\w.])(?:{re.escape(prefix)})?{re.escape(number)}{_LABELS}", text)
         return TargetClass.LAW, prefix + number + (labels.group(1) if labels else "")
 
 
