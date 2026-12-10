@@ -19,3 +19,16 @@ Project skills live in `.claude/skills/<name>/SKILL.md` (Claude Code and Cursor 
 - Check the change against the stated acceptance criteria, including relevant failure cases.
 - Run the checks appropriate to the files and behavior changed.
 - Report what changed, what you verified, and anything that remains uncertain.
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on jhanvi0905/immicite, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` (created when first needed) and ADRs in `docs/decisions/`. See `docs/agents/domain.md`.
