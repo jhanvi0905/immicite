@@ -142,6 +142,7 @@ class PostgresCorpusRepository:
         document: ParsedDocument,
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
+        contexts: Mapping[str, str],
     ) -> UUID:
         version_id = uuid4()
         ids = {segment.ref: uuid4() for segment in document.segments}
@@ -155,10 +156,11 @@ class PostgresCorpusRepository:
                 "depth": s.depth,
                 "position": position,
                 "heading_path": list(s.heading_path),
+                "context": contexts[s.ref],
                 "body": s.body,
                 "url": s.url,
                 "anchor": s.anchor,
-                "text_hash": text_hash(s),
+                "text_hash": text_hash(contexts[s.ref], s.body),
                 "last_amended_on": s.last_amended_on,
                 "language": source.language,
                 "embedding": _vector(embeddings.get(s.ref)),
@@ -223,11 +225,11 @@ class PostgresCorpusRepository:
                     """
                     INSERT INTO segments
                         (id, version_id, parent_id, ref, kind, depth, position, heading_path,
-                         body, url, anchor, text_hash, last_amended_on, language, is_current,
-                         embedding)
+                         context, body, url, anchor, text_hash, last_amended_on, language,
+                         is_current, embedding)
                     VALUES
                         (:id, :version_id, :parent_id, :ref, :kind, :depth, :position,
-                         CAST(:heading_path AS text[]), :body, :url, :anchor, :text_hash,
+                         CAST(:heading_path AS text[]), :context, :body, :url, :anchor, :text_hash,
                          :last_amended_on, :language, true, CAST(:embedding AS vector))
                     """
                 ),
@@ -269,19 +271,19 @@ class PostgresCorpusRepository:
             )
         return version_id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, tuple[str, ...], str]]:
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
                     """
-                    SELECT id, heading_path, body FROM segments
+                    SELECT id, context, body FROM segments
                     WHERE is_current AND embedding IS NULL AND body <> ''
                     ORDER BY id LIMIT :limit
                     """
                 ),
                 {"limit": limit},
             )
-            return [(id_, tuple(path), body) for id_, path, body in rows]
+            return [(id_, context, body) for id_, context, body in rows]
 
     async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None:
         if not embeddings:

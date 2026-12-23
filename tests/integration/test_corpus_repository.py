@@ -147,6 +147,20 @@ async def test_full_text_search_sees_only_current_segments(engine, repository):
     assert found == [("Students may not work.",)]
 
 
+async def test_full_text_search_matches_words_found_only_in_the_context(engine, repository):
+    widgetry = SOURCE.model_copy(update={"title": "Widgetry Regulations"})
+
+    await ingest([widgetry], FakeSourceReader({"regs": DOCUMENT}), repository)
+
+    assert await rows(
+        engine,
+        """
+        SELECT count(*) FROM segments
+        WHERE is_current AND tsv @@ plainto_tsquery('english', 'widgetry')
+        """,
+    ) == [(len(DOCUMENT.segments),)]
+
+
 async def test_unchanged_segments_keep_their_embedding_across_versions(engine, repository):
     reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder()
     await ingest([SOURCE], reader, repository, embedder)

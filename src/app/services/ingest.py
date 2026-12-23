@@ -1,12 +1,12 @@
 """Ingest: pull sources into the corpus as versioned segments (docs/architecture.md 3.1)."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from app.domain.corpus import ParsedDocument, Source, embedding_text
+from app.domain.corpus import ParsedDocument, Source, embedding_text, segment_contexts
 from app.domain.hashing import content_hash, text_hash
 from app.domain.ports import CorpusRepository, Embedder, SourceReader
 
@@ -87,10 +87,13 @@ async def _ingest_source(
         await repository.mark_checked(source_id, now)
         return SourceResult(source.slug, Outcome.UNCHANGED, count)
 
+    contexts = segment_contexts(source, document)
     embeddings: dict[str, list[float]] = {}
     if embedder is not None:
-        embeddings = await _embed_changed(source_id, document, repository, embedder)
-    await repository.add_version(source_id, source, new_hash, raw, document, now, embeddings)
+        embeddings = await _embed_changed(source_id, document, contexts, repository, embedder)
+    await repository.add_version(
+        source_id, source, new_hash, raw, document, now, embeddings, contexts
+    )
     return SourceResult(source.slug, Outcome.CREATED, count)
 
 
@@ -104,15 +107,23 @@ async def retire_removed(manifest: Sequence[Source], repository: CorpusRepositor
 
 
 async def _embed_changed(
-    source_id, document: ParsedDocument, repository: CorpusRepository, embedder: Embedder
+    source_id,
+    document: ParsedDocument,
+    contexts: Mapping[str, str],
+    repository: CorpusRepository,
+    embedder: Embedder,
 ) -> dict[str, list[float]]:
-    """Embed only segments whose text changed; the rest reuse their stored embedding."""
+    """Embed only segments whose context or text changed; the rest reuse their embedding."""
     embedded = await repository.embedded_text_hashes(source_id)
-    changed = [s for s in document.segments if s.body and embedded.get(s.ref) != text_hash(s)]
+    changed = [
+        s
+        for s in document.segments
+        if s.body and embedded.get(s.ref) != text_hash(contexts[s.ref], s.body)
+    ]
     embeddings: dict[str, list[float]] = {}
     for start in range(0, len(changed), EMBED_BATCH_SIZE):
         batch = changed[start : start + EMBED_BATCH_SIZE]
-        vectors = await embedder.embed([embedding_text(s.heading_path, s.body) for s in batch])
+        vectors = await embedder.embed([embedding_text(contexts[s.ref], s.body) for s in batch])
         embeddings.update({s.ref: v for s, v in zip(batch, vectors, strict=True)})
     return embeddings
 
@@ -121,7 +132,7 @@ async def embed_missing(repository: CorpusRepository, embedder: Embedder) -> int
     """Embed current segments that have none, for a corpus ingested without an embedder."""
     total = 0
     while rows := await repository.unembedded_current(EMBED_BATCH_SIZE):
-        vectors = await embedder.embed([embedding_text(path, body) for _, path, body in rows])
+        vectors = await embedder.embed([embedding_text(context, body) for _, context, body in rows])
         await repository.set_embeddings(
             {segment_id: v for (segment_id, _, _), v in zip(rows, vectors, strict=True)}
         )
