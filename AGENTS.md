@@ -21,25 +21,33 @@ Project skills live in `.claude/skills/<name>/SKILL.md` (Claude Code and Cursor 
 - Report what changed, what you verified, and anything that remains uncertain.
 
 ## Workflow
-One skill per stage, so every session works the same way. Project skills win in their area.
+Two layers per milestone: **tickets** on GitHub are the contract (what, in what order, done or not; status lives only there). A local **plan** is the briefing (interfaces, files, the seams to test); plans stay out of the repository. One skill per stage; project skills win in their area.
 
 | Stage | Skill |
 | --- | --- |
-| Shape a feature or decision | `mattpocock-skills:grill-with-docs`; record decisions with the project `write-adr` |
-| Break work into tickets | GitHub issues, one per task, linked with native "blocked by" (see Issue tracker below) |
-| Execute tickets | `superpowers:executing-plans`; parallel work only on file-disjoint tickets, each in its own worktree (`superpowers:using-git-worktrees`) |
-| Write code | `superpowers:test-driven-development`: red test, then code, then green |
+| Shape a feature, settle language | `mattpocock-skills:grill-with-docs`; record decisions with the project `write-adr` |
+| Brief the work | `superpowers:writing-plans`, saved locally; each task names its seams (the public interfaces its tests use) |
+| Make tickets | `mattpocock-skills:to-tickets` from the plan: vertical slices, native "blocked by", one ticket per plan task |
+| Run a milestone | `mattpocock-skills:implement-spec` on the parent issue: work the frontier, one worktree per ticket, one integration branch |
+| Build a ticket | `mattpocock-skills:tdd` at the plan task's seams, one test at a time: red, then green |
 | Fix a bug | `superpowers:systematic-debugging` |
 | Gate before every commit | project `verify`, then `superpowers:verification-before-completion` |
-| Review a branch | `mattpocock-skills:code-review`, from a fresh context, against the ticket |
+| Review | `mattpocock-skills:code-review` from a fresh context after each ticket, against the ticket |
 | Write the PR | `mattpocock-skills:pr` |
+| Close a milestone | `mattpocock-skills:retro`; fold its lessons into this file or a skill with `mattpocock-skills:writing-for-agents` |
+| Founder-only steps | `mattpocock-skills:wizard` |
+| Incoming issues | `mattpocock-skills:triage` |
+| Hand over a long session | `mattpocock-skills:handoff` |
 | Improve answer quality | change one thing, run `make eval`, keep it only if the scores rise |
-| Fix a repeated agent mistake | update this file or a skill with `mattpocock-skills:writing-for-agents` |
 
-- **One ticket, one fresh context.** The ticket is the spec: load this file, ADR 0001, `GLOSSARY.md` and the ticket.
-- **Commit only on the founder's go-ahead**, with no AI attribution lines.
+- **One ticket, one fresh context.** An implementer loads this file, ADR 0001, `GLOSSARY.md`, its ticket and its plan task.
+- **Seams are agreed before dispatch** (in the plan and the ticket), so background implementers run `tdd` without stopping to ask.
+- **Close each ticket when its work merges into the integration branch,** with a comment linking the commit, so the tickets it blocks move onto the frontier.
+- **Run at most three implementers at once,** on tickets that touch different files.
+- **A milestone is done** when its tickets are closed and its exit criteria are met (for v0.1, the eval targets in ADR 0001). Then: retro, integration PR, merge, close the milestone. A version ends with a tag and a release whose notes carry the eval results.
+- **Commit only on the founder's go-ahead,** with no AI attribution lines.
 - **Gold cases are written by the founder.** Agents build the eval tooling and leave case questions and expected refs to the founder.
-- Plans and strategy stay out of the repository: tickets and ADRs describe behaviour and decisions only.
+- Tickets and ADRs describe behaviour and decisions; plans and strategy stay out of the repository.
 
 ## Agent skills
 
