@@ -10,7 +10,7 @@ A change to a layer boundary or an accepted decision ships with a new or updated
 ## Steps
 1. **Read the related ADRs** in `docs/decisions/` and the matching section of `docs/architecture.md`. Decide: amend an existing ADR (small refinement), or write a new one that supersedes or amends it.
 2. **Name the file** `NNNN-kebab-case-decision.md`, with `NNNN` one past the highest existing number.
-3. **Write it in the house shape** (see `0014-lookup-tables.md` for a model):
+3. **Write it in the house shape** (see `0001-prototype-first.md` for a model):
 
    ```markdown
    # NNNN · <The decision, stated as a sentence>

@@ -9,7 +9,7 @@ order; when each is built is decided as the work proceeds.
 **Current today:** ingest of the law and a starter set of pages, links between segments,
 and named authority levels. Everything else is Planned.
 
-Scope: docs/product-brief.md. Decisions: docs/decisions/. Current MVP direction: ADR 0019.
+Scope: docs/product-brief.md. Decisions: docs/decisions/. **Current direction: ADR 0001 (prototype first).** This document still describes the earlier, larger design; ADR references below point to the superseded ADRs in git history. Where it disagrees with ADR 0001, ADR 0001 wins. It is rewritten to match v0.1 as part of the v0.1 docs work.
 
 ## 1. Purpose and scope
 The system answers practitioners' questions about Canadian immigration and citizenship

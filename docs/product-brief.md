@@ -1,5 +1,9 @@
 # Product brief: canada-immigration-rag
 
+> **Current scope: ADR 0001 (`docs/decisions/0001-prototype-first.md`).** v0.1 is cited Q&A on
+> PGWP. The capabilities, phases and delivery below are the long-term vision, not v0.1 scope.
+> This brief is trimmed to match as part of the v0.1 docs work.
+
 ## One line
 Cited answers on Canadian immigration and citizenship rules for licensed practitioners.
 Every claim links to the exact clause of the Act, the Regulations or IRCC guidance, ranked
@@ -171,7 +175,7 @@ detection and high-stakes.
 | Eval leakage | Questions written by a human, before retrieval is built, plus a held-out set |
 
 ## Delivery
-**MVP first (ADR 0019).** Cited Q&A on PGWP for practitioners in
+**MVP first (superseded by ADR 0001).** Cited Q&A on PGWP for practitioners in
 our own web app, hosted on free tiers. Done when citations meet their targets. Research
 mode, the checklist (approve, then correct, then ask for missing facts), change impact (rule
 diffs, then saved answers, then client files) and the MCP server each wait for an
