@@ -162,11 +162,11 @@ def segment_contexts(source: Source, document: ParsedDocument) -> dict[str, str]
             lines.append(" > ".join(segment.heading_path))
         lines.append(segment.ref)
         lead_ins = []
-        parent = by_ref.get(segment.parent_ref) if segment.parent_ref else None
+        parent = by_ref.get(segment.parent_ref)
         while parent is not None:
             if parent.body:
                 lead_ins.append(_lead_in(parent.body))
-            parent = by_ref.get(parent.parent_ref) if parent.parent_ref else None
+            parent = by_ref.get(parent.parent_ref)
         lines.extend(reversed(lead_ins))
         contexts[segment.ref] = "\n".join(lines)
     return contexts

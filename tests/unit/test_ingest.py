@@ -105,6 +105,16 @@ async def test_only_changed_segments_are_embedded_again(repository):
     assert current["R1(2)"].embedding == FakeEmbedder.vector(AMENDED_SECOND_TEXT)
 
 
+async def test_re_ingesting_unchanged_text_makes_no_embedding_calls(repository):
+    reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder()
+    await ingest([source()], reader, repository, embedder)
+    embedder.embedded.clear()
+
+    await ingest([source()], reader, repository, embedder)
+
+    assert embedder.embedded == []
+
+
 async def test_a_changed_parent_re_embeds_its_children(repository):
     with_lead_in = replace(DOCUMENT, segments=(replace(SECTION, body="Each rule:"), FIRST, SECOND))
     reader, embedder = FakeSourceReader({"regs": with_lead_in}), FakeEmbedder()

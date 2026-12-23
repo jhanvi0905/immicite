@@ -149,6 +149,7 @@ async def test_full_text_search_sees_only_current_segments(engine, repository):
 
 async def test_full_text_search_matches_words_found_only_in_the_context(engine, repository):
     widgetry = SOURCE.model_copy(update={"title": "Widgetry Regulations"})
+    assert not any("widgetry" in s.body.lower() for s in DOCUMENT.segments)
 
     await ingest([widgetry], FakeSourceReader({"regs": DOCUMENT}), repository)
 
