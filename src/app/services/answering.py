@@ -14,7 +14,7 @@ from app.domain.answers import (
     is_verdict_shaped,
     number_citations,
 )
-from app.domain.ports import AnswerModel, Embedder, SegmentSearch
+from app.domain.ports import AnswerModel, Embedder, SegmentSearch, TraceStore
 from app.services.retrieval import retrieve
 
 logger = logging.getLogger(__name__)
@@ -28,8 +28,26 @@ async def ask(
     model: AnswerModel,
     prices: Mapping[str, tuple[float, float]],
     clock: Callable[[], float] = time.perf_counter,
+    traces: TraceStore | None = None,
 ) -> AskResult:
-    """Answer from the retrieved segments. Never raises for a model failure: that is an ERROR."""
+    """Answer from the retrieved segments. Never raises for a model failure: that is an ERROR.
+
+    Every result, errors included, is recorded in `traces` when one is given.
+    """
+    result = await _answer(question, search, embedder, model, prices, clock)
+    if traces is not None:
+        await traces.record(result)
+    return result
+
+
+async def _answer(
+    question: str,
+    search: SegmentSearch,
+    embedder: Embedder,
+    model: AnswerModel,
+    prices: Mapping[str, tuple[float, float]],
+    clock: Callable[[], float],
+) -> AskResult:
     started = clock()
     retrieval = await retrieve(question, search, embedder)
     segments = [found.segment for found in retrieval.segments]

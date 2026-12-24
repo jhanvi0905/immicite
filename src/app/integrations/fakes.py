@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
-from app.domain.answers import ModelAnswer, ModelPart, Usage
+from app.domain.answers import AskResult, ModelAnswer, ModelPart, Usage
 from app.domain.corpus import (
     ParsedDocument,
     SegmentView,
@@ -121,6 +121,17 @@ class FakeAnswerModel:
         if self.raises is not None:
             raise self.raises
         return ModelAnswer(self.parts, self.usage, self.stop_reason)
+
+
+class InMemoryTraceStore:
+    """Keeps every recorded result, in order."""
+
+    def __init__(self) -> None:
+        self.results: list[AskResult] = []
+
+    async def record(self, result: AskResult) -> UUID:
+        self.results.append(result)
+        return uuid4()
 
 
 @dataclass

@@ -10,6 +10,7 @@ from app.integrations.fakes import (
     FakeSourceReader,
     InMemoryCorpusRepository,
     InMemorySegmentSearch,
+    InMemoryTraceStore,
 )
 from app.services.answering import ask
 from app.services.ingest import ingest
@@ -165,3 +166,19 @@ async def test_an_answer_cut_off_at_max_tokens_is_an_error(search):
 
     assert result.kind is AnswerKind.ERROR
     assert "max_tokens" in result.error
+
+
+async def test_every_ask_is_recorded_including_errors(search):
+    traces = InMemoryTraceStore()
+    answering = FakeAnswerModel(parts=(ModelPart("A claim.", ((0, "x"),)),))
+    failing = FakeAnswerModel(raises=RuntimeError("boom"))
+
+    answered = await ask(
+        "q1", search=search, embedder=FakeEmbedder(), model=answering, prices=PRICES, traces=traces
+    )
+    failed = await ask(
+        "q2", search=search, embedder=FakeEmbedder(), model=failing, prices=PRICES, traces=traces
+    )
+
+    assert traces.results == [answered, failed]
+    assert [r.kind for r in traces.results] == [AnswerKind.ANSWER, AnswerKind.ERROR]

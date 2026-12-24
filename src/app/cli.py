@@ -27,6 +27,7 @@ from app.integrations.anthropic_answerer import AnthropicAnswerer, anthropic_cli
 from app.integrations.db.repository import (
     PostgresCorpusRepository,
     PostgresSegmentSearch,
+    PostgresTraceStore,
     create_engine,
 )
 from app.integrations.gold_set import load_gold_set
@@ -285,6 +286,7 @@ async def _ask(settings: Settings, question: str) -> int:
             embedder=embedder,
             model=model,
             prices=settings.model_prices,
+            traces=PostgresTraceStore(engine),
         )
     finally:
         await engine.dispose()

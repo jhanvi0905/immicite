@@ -1,5 +1,6 @@
 """Postgres implementation of the corpus repository. The schema lives in migrations/."""
 
+import json
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -8,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from app.domain.answers import AskResult
 from app.domain.corpus import (
     Authority,
     ParsedDocument,
@@ -479,3 +481,66 @@ class PostgresSegmentSearch:
                 {"query": query, "limit": limit},
             )
             return [row.id for row in rows]
+
+
+class PostgresTraceStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def record(self, result: AskResult) -> UUID:
+        retrieved = [
+            {
+                "ref": found.segment.ref,
+                "routed": found.routed,
+                "vector_rank": found.vector_rank,
+                "text_rank": found.text_rank,
+            }
+            for found in result.retrieval.segments
+        ]
+        answer = {
+            "parts": [
+                {"text": part.text, "citations": list(part.citation_numbers)}
+                for part in result.parts
+            ],
+            "citations": [
+                {
+                    "number": citation.number,
+                    "ref": citation.segment.ref,
+                    "cited_texts": list(citation.cited_texts),
+                }
+                for citation in result.citations
+            ],
+        }
+        usage = result.usage
+        trace_id = uuid4()
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO answers (
+                        id, question, kind, model, retrieved, cited_refs, uncited_parts,
+                        input_tokens, output_tokens, cost_usd, latency_ms, error, answer
+                    ) VALUES (
+                        :id, :question, :kind, :model, CAST(:retrieved AS jsonb), :cited_refs,
+                        :uncited_parts, :input_tokens, :output_tokens, :cost_usd, :latency_ms,
+                        :error, CAST(:answer AS jsonb)
+                    )
+                    """
+                ),
+                {
+                    "id": trace_id,
+                    "question": result.question,
+                    "kind": result.kind.value,
+                    "model": usage.model if usage else None,
+                    "retrieved": json.dumps(retrieved),
+                    "cited_refs": [citation.segment.ref for citation in result.citations],
+                    "uncited_parts": result.uncited_parts,
+                    "input_tokens": usage.input_tokens if usage else None,
+                    "output_tokens": usage.output_tokens if usage else None,
+                    "cost_usd": result.cost_usd,
+                    "latency_ms": result.latency_ms,
+                    "error": result.error,
+                    "answer": json.dumps(answer),
+                },
+            )
+        return trace_id
