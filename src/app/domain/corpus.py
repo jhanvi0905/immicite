@@ -140,6 +140,7 @@ class SourceStatus:
     versions: int
     current_segments: int
     unembedded_segments: int
+    truncated_segments: int
     published_on: date | None
     last_checked_at: datetime | None
 

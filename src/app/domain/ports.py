@@ -1,6 +1,6 @@
 """Ports the services depend on. Integrations implement them; tests use fakes."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Protocol
@@ -26,6 +26,13 @@ class Embedder(Protocol):
 
     async def embed_query(self, text: str) -> list[float]:
         """Embed a question for searching the stored segments."""
+        ...
+
+    def truncated(self, texts: Sequence[str]) -> list[bool]:
+        """For each text, whether it is over the model's input limit.
+
+        `embed` still embeds such a text, but only its start: the rest has no vector.
+        """
         ...
 
 
@@ -63,19 +70,25 @@ class CorpusRepository(Protocol):
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
         contexts: Mapping[str, str],
+        truncated: Collection[str] = (),
     ) -> UUID:
         """Append a version and make its segments the current ones, atomically.
 
-        Embeddings and contexts are keyed by ref. Each segment stores its context, and its
-        text hash covers context and body. A segment without an embedding keeps the previous
-        version's when its text hash is unchanged.
+        Embeddings and contexts are keyed by ref; `truncated` names the refs whose embedding
+        covers only the start of their text. Each segment stores its context, and its text
+        hash covers context and body. A segment without an embedding keeps the previous
+        version's, and whether it was truncated, when its text hash is unchanged.
         """
         ...
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
-        """Current segments with text but no embedding: (id, context, body)."""
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
+        """Current segments with text but no embedding: (id, ref, context, body)."""
         ...
 
-    async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None: ...
+    async def set_embeddings(
+        self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()
+    ) -> None:
+        """Store embeddings by segment id; `truncated` names those covering only the start."""
+        ...
 
     async def status(self) -> list[SourceStatus]: ...

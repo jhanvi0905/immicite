@@ -89,10 +89,13 @@ async def _ingest_source(
 
     contexts = segment_contexts(source, document)
     embeddings: dict[str, list[float]] = {}
+    truncated: list[str] = []
     if embedder is not None:
-        embeddings = await _embed_changed(source_id, document, contexts, repository, embedder)
+        embeddings, truncated = await _embed_changed(
+            source_id, document, contexts, repository, embedder
+        )
     await repository.add_version(
-        source_id, source, new_hash, raw, document, now, embeddings, contexts
+        source_id, source, new_hash, raw, document, now, embeddings, contexts, truncated
     )
     return SourceResult(source.slug, Outcome.CREATED, count)
 
@@ -112,8 +115,11 @@ async def _embed_changed(
     contexts: Mapping[str, str],
     repository: CorpusRepository,
     embedder: Embedder,
-) -> dict[str, list[float]]:
-    """Embed only segments whose context or text changed; the rest reuse their embedding."""
+) -> tuple[dict[str, list[float]], list[str]]:
+    """Embed only segments whose context or text changed; the rest reuse their embedding.
+
+    Returns the embeddings and the refs embedded truncated, both for the changed segments.
+    """
     embedded = await repository.embedded_text_hashes(source_id)
     changed = [
         s
@@ -121,20 +127,37 @@ async def _embed_changed(
         if s.body and embedded.get(s.ref) != text_hash(contexts[s.ref], s.body)
     ]
     embeddings: dict[str, list[float]] = {}
+    truncated: list[str] = []
     for start in range(0, len(changed), EMBED_BATCH_SIZE):
         batch = changed[start : start + EMBED_BATCH_SIZE]
-        vectors = await embedder.embed([embedding_text(contexts[s.ref], s.body) for s in batch])
-        embeddings.update({s.ref: v for s, v in zip(batch, vectors, strict=True)})
-    return embeddings
+        refs = [s.ref for s in batch]
+        texts = [embedding_text(contexts[s.ref], s.body) for s in batch]
+        vectors = await embedder.embed(texts)
+        embeddings.update(zip(refs, vectors, strict=True))
+        over = _over_limit(embedder, refs, texts)
+        truncated.extend(ref for ref, o in zip(refs, over, strict=True) if o)
+    return embeddings, truncated
 
 
 async def embed_missing(repository: CorpusRepository, embedder: Embedder) -> int:
     """Embed current segments that have none, for a corpus ingested without an embedder."""
     total = 0
     while rows := await repository.unembedded_current(EMBED_BATCH_SIZE):
-        vectors = await embedder.embed([embedding_text(context, body) for _, context, body in rows])
+        texts = [embedding_text(context, body) for _, _, context, body in rows]
+        vectors = await embedder.embed(texts)
+        over = _over_limit(embedder, [ref for _, ref, _, _ in rows], texts)
         await repository.set_embeddings(
-            {segment_id: v for (segment_id, _, _), v in zip(rows, vectors, strict=True)}
+            {id_: v for (id_, _, _, _), v in zip(rows, vectors, strict=True)},
+            [id_ for (id_, _, _, _), o in zip(rows, over, strict=True) if o],
         )
         total += len(rows)
     return total
+
+
+def _over_limit(embedder: Embedder, refs: Sequence[str], texts: Sequence[str]) -> list[bool]:
+    """Which texts the model embeds truncated. Each one is logged as a warning naming its ref."""
+    over = embedder.truncated(texts)
+    for ref, o in zip(refs, over, strict=True):
+        if o:
+            logger.warning("%s: over the embedding model's input limit, embedded truncated", ref)
+    return over

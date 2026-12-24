@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from datetime import date
 
@@ -5,6 +6,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.cli import main
 from app.domain.corpus import (
     Authority,
     LinkOrigin,
@@ -176,6 +178,51 @@ async def test_unchanged_segments_keep_their_embedding_across_versions(engine, r
 
     assert await embed_missing(repository, FakeEmbedder()) == 1
     assert await rows(engine, current) == [("R1", False), ("R1(1)", True), ("R1(2)", True)]
+
+
+async def test_status_counts_segments_embedded_truncated(repository):
+    # "Students may work." is the longer body, so only R1(2) is over this limit.
+    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    reader = FakeSourceReader({"regs": DOCUMENT})
+    await ingest([SOURCE], reader, repository)
+    await embed_missing(repository, over_second)
+    assert (await repository.status())[0].truncated_segments == 1
+
+    # A new version keeps the unchanged segment's embedding, and with it the count.
+    reader.documents["regs"] = replace(
+        DOCUMENT, segments=(SECTION, replace(FIRST, body="Permits end."), SECOND)
+    )
+    await ingest([SOURCE], reader, repository, FakeEmbedder())
+    assert (await repository.status())[0].truncated_segments == 1
+
+
+async def test_ingest_records_segments_embedded_truncated(repository):
+    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+
+    await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
+
+    assert (await repository.status())[0].truncated_segments == 1
+
+
+async def test_the_status_command_shows_the_truncated_count(
+    database_url, repository, monkeypatch, capsys
+):
+    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    assert await asyncio.to_thread(main, ["status"]) == 0
+
+    header, row = capsys.readouterr().out.splitlines()
+    assert header.split() == [
+        "authority",
+        "versions",
+        "segments",
+        "unembedded",
+        "truncated",
+        "source",
+    ]
+    assert row.split() == ["regulations", "1", "3", "0", "1", "regs"]
 
 
 async def test_a_failed_version_leaves_the_previous_one_current(engine, repository):
