@@ -25,11 +25,12 @@ uv run lint-imports                  # layer boundaries
 uv run immicite ingest --authority act   # pull sources; also --source SLUG, --dry-run
 uv run immicite embed                # embed segments that have none, flag truncated ones (needs VOYAGE_API_KEY)
 uv run immicite status               # what the corpus holds
+uv run immicite search "..."         # list the segments retrieved for a question (needs VOYAGE_API_KEY)
 uv run uvicorn app.main:app --reload # run the API on http://localhost:8000
 ```
 
-The `Makefile` wraps the common ones: `make up migrate ingest embed status`, and
-`make check` runs the same gates as CI.
+The `Makefile` wraps the common ones: `make up migrate ingest embed status`,
+`make search Q="..."`, and `make check` runs the same gates as CI.
 
 To add a document to the corpus, add an entry to `sources.yaml` and run the ingest.
 A page entry has no slug: it is derived from the page's address.

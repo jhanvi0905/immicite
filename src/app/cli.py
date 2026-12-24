@@ -105,17 +105,20 @@ async def _ingest(
     return 1 if any(r.outcome is Outcome.FAILED for r in results) else 0
 
 
-def _voyage_embedder(settings: Settings) -> VoyageEmbedder:
+def _voyage_embedder(settings: Settings) -> VoyageEmbedder | None:
+    """The Voyage embedder, or None (after saying so) when VOYAGE_API_KEY is not set."""
+    if not settings.voyage_api_key:
+        print("VOYAGE_API_KEY is not set", file=sys.stderr)
+        return None
     # Retries absorb the low rate limits of Voyage's free tier.
     client = voyageai.AsyncClient(api_key=settings.voyage_api_key, max_retries=5)
     return VoyageEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
 
 
 async def _embed(settings: Settings) -> int:
-    if not settings.voyage_api_key:
-        print("VOYAGE_API_KEY is not set", file=sys.stderr)
-        return 2
     embedder = _voyage_embedder(settings)
+    if embedder is None:
+        return 2
     engine = create_engine(settings.database_url)
     try:
         repository = PostgresCorpusRepository(engine)
@@ -171,14 +174,12 @@ async def _show(settings: Settings, ref: str) -> int:
 
 
 async def _search(settings: Settings, question: str) -> int:
-    if not settings.voyage_api_key:
-        print("VOYAGE_API_KEY is not set", file=sys.stderr)
+    embedder = _voyage_embedder(settings)
+    if embedder is None:
         return 2
     engine = create_engine(settings.database_url)
     try:
-        retrieval = await retrieve(
-            question, PostgresSegmentSearch(engine), _voyage_embedder(settings)
-        )
+        retrieval = await retrieve(question, PostgresSegmentSearch(engine), embedder)
     finally:
         await engine.dispose()
     print(f"{'#':>2}  {'ref':<32}  {'authority':<26}  {'vector':>6}  {'text':>4}  routed")

@@ -441,6 +441,9 @@ class PostgresSegmentSearch:
     async def text_search(self, query: str, limit: int) -> list[UUID]:
         # plainto_tsquery ANDs the terms; a long question would then match nothing, so the
         # terms are ORed. Only stopwords or punctuation gives an empty query, matching nothing.
+        # The query uses the 'english' config, while tsv uses 'french' for language='fr'
+        # segments: a French source would need a per-language query config. All sources
+        # are English today.
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
