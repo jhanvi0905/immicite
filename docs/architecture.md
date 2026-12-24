@@ -219,7 +219,8 @@ reason embedding does not (ADR 0010).
 - **Segment:** version, parent segment, ref, kind, depth, heading path, body (its own
   text only), official URL (to the clause or heading where the publisher allows), text
   hash, last-amended date, language, `is_current`, 1,024-dimension embedding (empty
-  until embedded), generated full-text vector, and the publisher's anchor.
+  until embedded), `embedding_truncated` (the embedding covers only the start of the
+  text, ADR 0002), generated full-text vector, and the publisher's anchor.
 - **Segment link:** segment, position, origin (page link or law cross-reference), link
   text, normalised target address and fragment, target class, and the ref the target
   would have. No foreign key on the target, and whether the target is held is never
@@ -495,7 +496,8 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - The confidence threshold for program detection.
 - Path prefixes for every program section.
 - Ref prefixes for the Citizenship Act and Regulations.
-- Which segment levels are embedded and retrieved, and how long page sections are split.
+- Which segment levels are embedded and retrieved, and how long page sections are split
+  (until then, over-limit sections are embedded truncated and flagged: ADR 0002).
 - Whether admission by citation count is sticky.
 - Whether rollback also holds a source, so the next run does not undo it.
 - The per-run limits, and where alerts and run summaries are sent.
