@@ -1,4 +1,7 @@
-"""Postgres implementation of the corpus repository. The schema lives in migrations/."""
+"""Postgres implementations of the corpus repository, segment search and trace store.
+
+The schema lives in migrations/.
+"""
 
 import json
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
@@ -498,6 +501,7 @@ class PostgresTraceStore:
             for found in result.retrieval.segments
         ]
         answer = {
+            "verdict_notice": result.verdict_notice,
             "parts": [
                 {"text": part.text, "citations": list(part.citation_numbers)}
                 for part in result.parts
@@ -518,12 +522,14 @@ class PostgresTraceStore:
                 text(
                     """
                     INSERT INTO answers (
-                        id, question, kind, model, retrieved, cited_refs, uncited_parts,
-                        input_tokens, output_tokens, cost_usd, latency_ms, error, answer
+                        id, question, kind, model, requested_model, retrieved, cited_refs,
+                        uncited_parts, input_tokens, output_tokens, cost_usd, latency_ms, error,
+                        answer
                     ) VALUES (
-                        :id, :question, :kind, :model, CAST(:retrieved AS jsonb), :cited_refs,
-                        :uncited_parts, :input_tokens, :output_tokens, :cost_usd, :latency_ms,
-                        :error, CAST(:answer AS jsonb)
+                        :id, :question, :kind, :model, :requested_model,
+                        CAST(:retrieved AS jsonb), CAST(:cited_refs AS text[]), :uncited_parts,
+                        :input_tokens, :output_tokens, :cost_usd, :latency_ms, :error,
+                        CAST(:answer AS jsonb)
                     )
                     """
                 ),
@@ -532,6 +538,7 @@ class PostgresTraceStore:
                     "question": result.question,
                     "kind": result.kind.value,
                     "model": usage.model if usage else None,
+                    "requested_model": usage.requested_model if usage else None,
                     "retrieved": json.dumps(retrieved),
                     "cited_refs": [citation.segment.ref for citation in result.citations],
                     "uncited_parts": result.uncited_parts,

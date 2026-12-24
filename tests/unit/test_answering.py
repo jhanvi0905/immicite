@@ -182,3 +182,48 @@ async def test_every_ask_is_recorded_including_errors(search):
 
     assert traces.results == [answered, failed]
     assert [r.kind for r in traces.results] == [AnswerKind.ANSWER, AnswerKind.ERROR]
+
+
+class RaisingEmbedder(FakeEmbedder):
+    async def embed_query(self, text: str) -> list[float]:
+        raise RuntimeError("embedder down")
+
+
+async def test_a_retrieval_failure_is_a_recorded_error(search):
+    traces = InMemoryTraceStore()
+
+    result = await ask(
+        "Can a student work?",
+        search=search,
+        embedder=RaisingEmbedder(),
+        model=FakeAnswerModel(),
+        prices=PRICES,
+        traces=traces,
+    )
+
+    assert result.kind is AnswerKind.ERROR
+    assert result.error == "embedder down"
+    assert result.retrieval.segments == ()
+    assert result.usage is None
+    assert traces.results == [result]
+
+
+class RaisingTraceStore:
+    async def record(self, result):
+        raise RuntimeError("database down")
+
+
+async def test_a_trace_failure_is_logged_and_the_answer_still_returned(search, caplog):
+    model = FakeAnswerModel(parts=(ModelPart("A claim.", ((0, "x"),)),))
+
+    result = await ask(
+        "q",
+        search=search,
+        embedder=FakeEmbedder(),
+        model=model,
+        prices=PRICES,
+        traces=RaisingTraceStore(),
+    )
+
+    assert result.kind is AnswerKind.ANSWER
+    assert "database down" in caplog.text
