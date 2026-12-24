@@ -112,11 +112,14 @@ async def _status(settings: Settings) -> int:
     finally:
         await engine.dispose()
     live = [row for row in rows if row.current_segments]
-    print(f"{'authority':<26}{'versions':>8}{'segments':>10}{'unembedded':>12}  source")
+    print(
+        f"{'authority':<26}{'versions':>8}{'segments':>10}{'unembedded':>12}{'truncated':>11}"
+        "  source"
+    )
     for row in live:
         print(
             f"{row.authority:<26}{row.versions:>8}{row.current_segments:>10}"
-            f"{row.unembedded_segments:>12}  {row.slug}"
+            f"{row.unembedded_segments:>12}{row.truncated_segments:>11}  {row.slug}"
         )
     if len(live) < len(rows):
         print(f"({len(rows) - len(live)} retired sources not shown)")

@@ -1,6 +1,6 @@
 """Postgres implementation of the corpus repository. The schema lives in migrations/."""
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -143,6 +143,7 @@ class PostgresCorpusRepository:
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
         contexts: Mapping[str, str],
+        truncated: Collection[str] = (),
     ) -> UUID:
         version_id = uuid4()
         ids = {segment.ref: uuid4() for segment in document.segments}
@@ -164,6 +165,7 @@ class PostgresCorpusRepository:
                 "last_amended_on": s.last_amended_on,
                 "language": source.language,
                 "embedding": _vector(embeddings.get(s.ref)),
+                "embedding_truncated": s.ref in truncated,
             }
             for position, s in enumerate(document.segments)
         ]
@@ -226,11 +228,12 @@ class PostgresCorpusRepository:
                     INSERT INTO segments
                         (id, version_id, parent_id, ref, kind, depth, position, heading_path,
                          context, body, url, anchor, text_hash, last_amended_on, language,
-                         is_current, embedding)
+                         is_current, embedding, embedding_truncated)
                     VALUES
                         (:id, :version_id, :parent_id, :ref, :kind, :depth, :position,
                          CAST(:heading_path AS text[]), :context, :body, :url, :anchor, :text_hash,
-                         :last_amended_on, :language, true, CAST(:embedding AS vector))
+                         :last_amended_on, :language, true, CAST(:embedding AS vector),
+                         :embedding_truncated)
                     """
                 ),
                 rows,
@@ -253,7 +256,9 @@ class PostgresCorpusRepository:
                 await conn.execute(
                     text(
                         """
-                        UPDATE segments new SET embedding = old.embedding
+                        UPDATE segments new
+                        SET embedding = old.embedding,
+                            embedding_truncated = old.embedding_truncated
                         FROM segments old
                         WHERE new.version_id = :version_id
                           AND old.version_id = :previous_version_id
@@ -271,27 +276,38 @@ class PostgresCorpusRepository:
             )
         return version_id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
                     """
-                    SELECT id, context, body FROM segments
+                    SELECT id, ref, context, body FROM segments
                     WHERE is_current AND embedding IS NULL AND body <> ''
                     ORDER BY id LIMIT :limit
                     """
                 ),
                 {"limit": limit},
             )
-            return [(id_, context, body) for id_, context, body in rows]
+            return [(id_, ref, context, body) for id_, ref, context, body in rows]
 
-    async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None:
+    async def set_embeddings(
+        self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()
+    ) -> None:
         if not embeddings:
             return
         async with self._engine.begin() as conn:
             await conn.execute(
-                text("UPDATE segments SET embedding = CAST(:embedding AS vector) WHERE id = :id"),
-                [{"id": id_, "embedding": _vector(v)} for id_, v in embeddings.items()],
+                text(
+                    """
+                    UPDATE segments
+                    SET embedding = CAST(:embedding AS vector), embedding_truncated = :truncated
+                    WHERE id = :id
+                    """
+                ),
+                [
+                    {"id": id_, "embedding": _vector(v), "truncated": id_ in truncated}
+                    for id_, v in embeddings.items()
+                ],
             )
 
     async def status(self) -> list[SourceStatus]:
@@ -305,6 +321,9 @@ class PostgresCorpusRepository:
                         (SELECT count(*) FROM source_versions v WHERE v.source_id = src.id),
                         count(seg.id),
                         count(seg.id) FILTER (WHERE seg.embedding IS NULL AND seg.body <> ''),
+                        count(seg.id) FILTER (
+                            WHERE seg.embedding IS NOT NULL AND seg.embedding_truncated
+                        ),
                         max(ver.published_on),
                         src.last_checked_at
                     FROM sources src

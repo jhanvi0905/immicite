@@ -133,6 +133,30 @@ async def test_a_changed_parent_re_embeds_its_children(repository):
     ]
 
 
+async def test_an_over_limit_input_is_reported_by_ref_when_ingested(repository, caplog):
+    reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder(limit=len(FIRST_TEXT))
+
+    await ingest([source()], reader, repository, embedder)
+
+    truncated = [r.message for r in caplog.records if "truncated" in r.message]
+    assert len(truncated) == 1
+    assert "R1(2)" in truncated[0]
+    assert (await repository.status())[0].truncated_segments == 1
+
+
+async def test_an_unchanged_truncated_segment_stays_counted_in_a_new_version(repository):
+    reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder(limit=len(FIRST_TEXT))
+    await ingest([source()], reader, repository, embedder)
+    reader.documents["regs"] = replace(
+        DOCUMENT, segments=(SECTION, replace(FIRST, body="First."), SECOND)
+    )
+
+    await ingest([source()], reader, repository, embedder)
+
+    assert len(versions(repository)) == 2
+    assert (await repository.status())[0].truncated_segments == 1
+
+
 async def test_ingest_without_an_embedder_can_be_backfilled(repository):
     await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository)
     assert (await repository.status())[0].unembedded_segments == 2
@@ -143,6 +167,20 @@ async def test_ingest_without_an_embedder_can_be_backfilled(repository):
     assert embedded == 2
     assert embedder.embedded == [FIRST_TEXT, SECOND_TEXT]
     assert (await repository.status())[0].unembedded_segments == 0
+
+
+async def test_an_over_limit_input_is_reported_by_ref_when_backfilled(repository, caplog):
+    await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository)
+    # Both texts are a few dozen characters; only the second is over this limit.
+    embedder = FakeEmbedder(limit=len(FIRST_TEXT))
+
+    await embed_missing(repository, embedder)
+
+    assert embedder.embedded == [FIRST_TEXT, SECOND_TEXT]
+    truncated = [r.message for r in caplog.records if "truncated" in r.message]
+    assert len(truncated) == 1
+    assert "R1(2)" in truncated[0]
+    assert (await repository.status())[0].truncated_segments == 1
 
 
 async def test_a_failing_source_does_not_stop_the_others(repository):

@@ -1,7 +1,7 @@
 """Deterministic in-memory stand-ins for the ports. Used by tests; they touch no network."""
 
 import hashlib
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -27,10 +27,14 @@ class FakeSourceReader:
 
 
 class FakeEmbedder:
-    """Maps each text to a fixed vector derived from its hash, and records what it was asked."""
+    """Maps each text to a fixed vector derived from its hash, and records what it was asked.
 
-    def __init__(self) -> None:
+    A text longer than `limit` characters counts as over the model's input limit.
+    """
+
+    def __init__(self, limit: int | None = None) -> None:
         self.embedded: list[str] = []
+        self.limit = limit
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         self.embedded.extend(texts)
@@ -38,6 +42,9 @@ class FakeEmbedder:
 
     async def embed_query(self, text: str) -> list[float]:
         return self.vector(text)
+
+    def truncated(self, texts: Sequence[str]) -> list[bool]:
+        return [self.limit is not None and len(text) > self.limit for text in texts]
 
     @staticmethod
     def vector(text: str) -> list[float]:
@@ -53,6 +60,7 @@ class _Segment:
     body: str
     text_hash: str
     embedding: list[float] | None
+    truncated: bool = False
 
 
 @dataclass
@@ -123,6 +131,7 @@ class InMemoryCorpusRepository:
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
         contexts: Mapping[str, str],
+        truncated: Collection[str] = (),
     ) -> UUID:
         previous = {s.ref: s for s in self.current(source_id)}
         segments = []
@@ -130,10 +139,13 @@ class InMemoryCorpusRepository:
             context = contexts[parsed.ref]
             hash_ = text_hash(context, parsed.body)
             embedding = embeddings.get(parsed.ref)
+            was_truncated = parsed.ref in truncated
             old = previous.get(parsed.ref)
             if embedding is None and old is not None and old.text_hash == hash_:
-                embedding = old.embedding
-            segments.append(_Segment(uuid4(), parsed.ref, context, parsed.body, hash_, embedding))
+                embedding, was_truncated = old.embedding, old.truncated
+            segments.append(
+                _Segment(uuid4(), parsed.ref, context, parsed.body, hash_, embedding, was_truncated)
+            )
         version = _Version(uuid4(), content_hash, segments)
         row = self.rows[source_id]
         row.versions.append(version)
@@ -141,20 +153,23 @@ class InMemoryCorpusRepository:
         row.last_checked_at = captured_at
         return version.id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
         missing = [
-            (s.id, s.context, s.body)
+            (s.id, s.ref, s.context, s.body)
             for source_id in self.rows
             for s in self.current(source_id)
             if s.embedding is None and s.body
         ]
         return missing[:limit]
 
-    async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None:
+    async def set_embeddings(
+        self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()
+    ) -> None:
         for source_id in self.rows:
             for segment in self.current(source_id):
                 if segment.id in embeddings:
                     segment.embedding = embeddings[segment.id]
+                    segment.truncated = segment.id in truncated
 
     async def status(self) -> list[SourceStatus]:
         return [
@@ -165,6 +180,9 @@ class InMemoryCorpusRepository:
                 current_segments=len(self.current(row.id)),
                 unembedded_segments=sum(
                     1 for s in self.current(row.id) if s.embedding is None and s.body
+                ),
+                truncated_segments=sum(
+                    1 for s in self.current(row.id) if s.embedding is not None and s.truncated
                 ),
                 published_on=None,
                 last_checked_at=row.last_checked_at,
