@@ -48,6 +48,15 @@ Retrieval against the published gold set (`evals/cases/`), written by `immicite 
 Per-case detail is in [evals/results/latest.md](evals/results/latest.md).
 
 <!-- results:start -->
+| metric | value |
+| --- | --- |
+| retrieval hit rate (top 5) | 57% (8 of 14) |
+| cases | evals/cases/pgwp.yaml |
+| embedding_model | voyage-3.5 |
+| embedding_dimensions | 1024 |
+| retrieval | keep 8, 30 per ranked list, RRF k = 60 |
+| corpus as of | 2026-12-24 |
+| run at | 2026-12-24 20:21 UTC |
 <!-- results:end -->
 
 ## Repository layout
