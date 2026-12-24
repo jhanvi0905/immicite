@@ -35,7 +35,11 @@ def find_refs(question: str) -> list[str]:
     return list(dict.fromkeys(ref for _, ref in sorted(found)))
 
 
-def reciprocal_rank_fusion(rankings: Sequence[Sequence[UUID]], k: int = 60) -> list[UUID]:
+# The rank offset in reciprocal rank fusion: larger values flatten the gap between ranks.
+RRF_K = 60
+
+
+def reciprocal_rank_fusion(rankings: Sequence[Sequence[UUID]], k: int = RRF_K) -> list[UUID]:
     """Fuse ranked lists: each item scores 1 / (k + rank) in every list it appears in.
 
     Ties keep the order in which the items were first seen.

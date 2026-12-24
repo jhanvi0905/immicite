@@ -37,11 +37,13 @@ The `Makefile` wraps the common ones: `make up migrate ingest embed status`,
 
 ## Running the eval
 `uv run immicite eval --retrieval-only` scores retrieval on the published gold set
-(`evals/cases/pgwp.yaml`; pass `--cases PATH` to choose others) and writes:
-- `evals/results/latest.md` (committed): the summary, settings, corpus date and, per
-  case, its id, category, expected refs, top 5 retrieved refs and hit. Refs and scores
-  only, never segment or answer text.
-- The results table in `README.md`, between the `results:start` and `results:end` markers.
+(`evals/cases/pgwp.yaml`; pass `--cases PATH` to choose others). `--retrieval-only` does
+nothing yet: retrieval is the only mode until the full eval. The run writes:
+- `evals/results/latest.md` (committed): the summary (hit rate, model and retrieval
+  settings, corpus date) and, per case, its id, category, expected refs, top 5 retrieved
+  refs and hit. Refs and scores only, never segment or answer text.
+- The summary table in `README.md` (hit rate, settings, corpus date), between the
+  `results:start` and `results:end` markers.
 - `evals/results/runs/<UTC timestamp>.json` (gitignored): the full detail of the run.
 
 `--include-heldout` also scores `evals/cases/heldout.yaml`. Held-out results go to the

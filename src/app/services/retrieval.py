@@ -8,14 +8,18 @@ from app.domain.retrieval import (
     reciprocal_rank_fusion,
 )
 
+# How many segments retrieval returns, and how many each ranked list (vector, full-text) offers.
+KEEP = 8
+PER_LIST = 30
+
 
 async def retrieve(
     question: str,
     search: SegmentSearch,
     embedder: Embedder,
     *,
-    keep: int = 8,
-    per_list: int = 30,
+    keep: int = KEEP,
+    per_list: int = PER_LIST,
 ) -> Retrieval:
     """Up to `keep` segments: routed ones first, then the fused search results, without duplicates.
 

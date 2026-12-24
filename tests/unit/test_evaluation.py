@@ -1,16 +1,20 @@
+import json
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
 import pytest
 
-from app.domain.corpus import Authority, SegmentView
+from app.domain.corpus import Authority, SegmentView, SourceStatus
 from app.domain.gold import CaseResult, EvalRun, GoldCase, percentile
 from app.domain.retrieval import Retrieval, RetrievedSegment
 from app.services.evaluation import (
+    corpus_as_of,
     evaluate_retrieval,
     render_report,
     replace_between_markers,
     results_table,
+    run_detail,
+    run_settings,
 )
 
 # Made-up cases for testing the scorer; not gold cases.
@@ -81,6 +85,7 @@ async def test_hit_rate_counts_cases_with_every_ref_found():
     )
 
     assert [r.hit for r in results] == [True, False]
+    assert run_of(results).hits == 1
     assert run_of(results).hit_rate == 0.5
     assert run_of([]).hit_rate == 0.0
 
@@ -141,3 +146,111 @@ async def test_report_and_table_show_hit_rate_settings_and_corpus_date():
         assert "2026-12-01" in text
     assert "embedding_model" in render_report(run)
     assert "Question A?" not in results_table(run)
+
+
+async def test_table_shows_the_model_and_retrieval_settings():
+    run = EvalRun(
+        results=(),
+        started_at=datetime(2026, 12, 25, tzinfo=UTC),
+        settings={"embedding_model": "voyage-fake", "retrieval": "keep 8"},
+        corpus_as_of=None,
+    )
+
+    table = results_table(run)
+
+    assert "| embedding_model | voyage-fake |" in table
+    assert "| retrieval | keep 8 |" in table
+
+
+def test_settings_record_the_retrieval_defaults():
+    settings = run_settings(["evals/cases/pgwp.yaml"], "voyage-fake", 512)
+
+    assert settings == {
+        "cases": "evals/cases/pgwp.yaml",
+        "embedding_model": "voyage-fake",
+        "embedding_dimensions": "512",
+        "retrieval": "keep 8, 30 per ranked list, RRF k = 60",
+    }
+
+
+def status(slug: str, current_segments: int, last_checked_at: datetime | None) -> SourceStatus:
+    return SourceStatus(
+        slug=slug,
+        authority="regulations",
+        versions=1,
+        current_segments=current_segments,
+        unembedded_segments=0,
+        truncated_segments=0,
+        published_on=None,
+        last_checked_at=last_checked_at,
+    )
+
+
+def test_corpus_date_is_the_latest_check_of_a_source_with_segments():
+    statuses = [
+        status("a", 10, datetime(2026, 12, 1, 9, tzinfo=UTC)),
+        status("b", 5, datetime(2026, 12, 3, 9, tzinfo=UTC)),
+        status("retired", 0, datetime(2026, 12, 20, 9, tzinfo=UTC)),
+        status("never-checked", 3, None),
+    ]
+
+    assert corpus_as_of(statuses) == date(2026, 12, 3)
+    assert corpus_as_of([status("never-checked", 3, None)]) is None
+    assert corpus_as_of([]) is None
+
+
+def retrieve_in_turn(*ref_lists: list[str]):
+    """A fake that answers each call with the next ref list, whatever the question."""
+    answers = iter(ref_lists)
+
+    async def retrieve_fn(question: str) -> Retrieval:
+        return Retrieval(
+            question=question,
+            segments=tuple(
+                RetrievedSegment(view(ref, "SECRET-BODY"), False, 1, None) for ref in next(answers)
+            ),
+        )
+
+    return retrieve_fn
+
+
+async def test_retrievals_are_kept_per_case_even_when_questions_repeat():
+    twin = GoldCase(
+        id="a-twin", question="Question A?", expect="answer", category="simple_fact", refs=("R1",)
+    )
+    retrievals: dict[str, Retrieval] = {}
+
+    await evaluate_retrieval([CASE_A, twin], retrieve_in_turn(["R1"], ["R7"]), retrievals)
+
+    assert [s.segment.ref for s in retrievals["a"].segments] == ["R1"]
+    assert [s.segment.ref for s in retrievals["a-twin"].segments] == ["R7"]
+
+
+async def test_run_detail_holds_each_case_and_no_segment_text():
+    heldout = GoldCase(
+        id="h",
+        question="Held-out question?",
+        expect="answer",
+        category="simple_fact",
+        refs=("R5",),
+    )
+    retrievals: dict[str, Retrieval] = {}
+    published = await evaluate_retrieval(
+        [CASE_A], fake_retrieve({"Question A?": ["R1"]}), retrievals
+    )
+    held = await evaluate_retrieval(
+        [heldout], fake_retrieve({"Held-out question?": ["R6"]}), retrievals
+    )
+
+    detail = run_detail(run_of(published), run_of(held), retrievals)
+    text = json.dumps(detail, default=str)
+
+    assert "SECRET-BODY" not in text
+    assert "SECRET-CONTEXT" not in text
+    assert detail["hit_rate"] == 1.0
+    assert detail["heldout_hit_rate"] == 0.0
+    by_id = {case["id"]: case for case in detail["cases"]}
+    assert by_id["h"]["heldout"] is True
+    assert by_id["h"]["question"] == "Held-out question?"
+    assert [found["ref"] for found in by_id["a"]["retrieved"]] == ["R1"]
+    assert [found["ref"] for found in by_id["h"]["retrieved"]] == ["R6"]

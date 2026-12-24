@@ -37,10 +37,13 @@ from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
 from app.services.answering import ask
 from app.services.evaluation import (
+    corpus_as_of,
     evaluate_retrieval,
     render_report,
     replace_between_markers,
     results_table,
+    run_detail,
+    run_settings,
 )
 from app.services.gold_check import CaseCheck, check_gold_cases
 from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
@@ -96,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     eval_parser.add_argument(
         "--retrieval-only",
         action="store_true",
-        help="score retrieval only (the only mode until answers are scored)",
+        help="does nothing yet: retrieval is the only mode until the full eval",
     )
     eval_parser.add_argument(
         "--include-heldout",
@@ -359,8 +362,6 @@ async def _gold_check(settings: Settings, paths: Sequence[Path]) -> int:
 
 RESULTS_DIR = Path("evals/results")
 README = Path("README.md")
-RETRIEVAL_KEEP = 8
-RETRIEVAL_PER_LIST = 30
 
 
 async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool) -> int:
@@ -368,9 +369,9 @@ async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool
     try:
         published = load_gold_set(paths)
         heldout = load_gold_set([heldout_path]) if include_heldout else []
-        shared = {case.id for case in published} & {case.id for case in heldout}
-        if shared:
-            raise ValueError(f"duplicate case ids: {', '.join(sorted(shared))}")
+        duplicate_ids = {case.id for case in published} & {case.id for case in heldout}
+        if duplicate_ids:
+            raise ValueError(f"duplicate case ids: {', '.join(sorted(duplicate_ids))}")
     except (OSError, ValueError, yaml.YAMLError) as error:
         print(f"invalid gold set: {error}", file=sys.stderr)
         return 2
@@ -385,34 +386,28 @@ async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool
         search = PostgresSegmentSearch(engine)
 
         async def retrieve_fn(question: str) -> Retrieval:
-            retrieval = await retrieve(
-                question, search, embedder, keep=RETRIEVAL_KEEP, per_list=RETRIEVAL_PER_LIST
-            )
-            retrievals[question] = retrieval
-            return retrieval
+            return await retrieve(question, search, embedder)
 
-        published_results = await evaluate_retrieval(published, retrieve_fn)
-        heldout_results = await evaluate_retrieval(heldout, retrieve_fn)
+        published_results = await evaluate_retrieval(published, retrieve_fn, retrievals)
+        heldout_results = await evaluate_retrieval(heldout, retrieve_fn, retrievals)
         statuses = await PostgresCorpusRepository(engine).status()
     finally:
         await engine.dispose()
 
-    checked = [
-        row.last_checked_at for row in statuses if row.current_segments and row.last_checked_at
-    ]
-    run_settings = {
-        "cases": ", ".join(map(str, paths)),
-        "embedding_model": settings.embedding_model,
-        "embedding_dimensions": str(settings.embedding_dimensions),
-        "retrieval": f"keep {RETRIEVAL_KEEP}, {RETRIEVAL_PER_LIST} per ranked list, RRF k = 60",
-    }
+    recorded_settings = run_settings(paths, settings.embedding_model, settings.embedding_dimensions)
+    corpus_date = corpus_as_of(statuses)
     run = EvalRun(
         results=tuple(published_results),
         started_at=started_at,
-        settings=run_settings,
-        corpus_as_of=max(checked).date() if checked else None,
+        settings=recorded_settings,
+        corpus_as_of=corpus_date,
     )
-    heldout_run = EvalRun(tuple(heldout_results), started_at, run_settings, run.corpus_as_of)
+    heldout_run = EvalRun(
+        results=tuple(heldout_results),
+        started_at=started_at,
+        settings=recorded_settings,
+        corpus_as_of=corpus_date,
+    )
 
     try:
         readme = replace_between_markers(README.read_text(), results_table(run))
@@ -434,45 +429,6 @@ async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool
         print(f"held-out hit rate: {heldout_run.hit_rate:.0%} of {len(heldout_run.scored)} cases")
     print(f"wrote {RESULTS_DIR / 'latest.md'}, {README} and {detail_path}")
     return 0
-
-
-def run_detail(
-    run: EvalRun, heldout_run: EvalRun, retrievals: Mapping[str, Retrieval]
-) -> dict[str, object]:
-    """The full record of a run, held-out questions included: for the gitignored runs folder."""
-
-    def cases(results_run: EvalRun, heldout: bool) -> list[dict[str, object]]:
-        return [
-            {
-                "id": result.case.id,
-                "heldout": heldout,
-                "question": result.case.question,
-                "category": result.case.category.value,
-                "expect": result.case.expect.value,
-                "expected_refs": list(result.case.refs),
-                "hit": result.hit,
-                "retrieved": [
-                    {
-                        "ref": found.segment.ref,
-                        "authority": found.segment.authority.value,
-                        "routed": found.routed,
-                        "vector_rank": found.vector_rank,
-                        "text_rank": found.text_rank,
-                    }
-                    for found in retrievals[result.case.question].segments
-                ],
-            }
-            for result in results_run.results
-        ]
-
-    return {
-        "started_at": run.started_at.isoformat(),
-        "settings": dict(run.settings),
-        "corpus_as_of": run.corpus_as_of,
-        "hit_rate": run.hit_rate,
-        "heldout_hit_rate": heldout_run.hit_rate if heldout_run.results else None,
-        "cases": cases(run, heldout=False) + cases(heldout_run, heldout=True),
-    }
 
 
 SNIPPET_CHARS = 80
