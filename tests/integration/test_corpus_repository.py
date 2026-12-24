@@ -20,7 +20,7 @@ from app.domain.corpus import (
 from app.domain.ports import IngestAlreadyRunning
 from app.integrations.db.repository import PostgresCorpusRepository, create_engine
 from app.integrations.fakes import FakeEmbedder, FakeSourceReader
-from app.services.ingest import Outcome, embed_missing, ingest, retire_removed
+from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 
 SOURCE = Source(
     slug="regs",
@@ -201,6 +201,27 @@ async def test_ingest_records_segments_embedded_truncated(repository):
 
     await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
 
+    assert (await repository.status())[0].truncated_segments == 1
+
+
+async def test_embedded_segments_are_flagged_truncated_without_embedding_again(repository):
+    # 31,990 bytes in 15,995 characters: only with its context is the text over 32,000 bytes.
+    long = replace(SECOND, body="é" * 15_995)
+    await ingest(
+        [SOURCE],
+        FakeSourceReader({"regs": replace(DOCUMENT, segments=(SECTION, FIRST, long))}),
+        repository,
+        FakeEmbedder(),
+    )
+    assert (await repository.status())[0].truncated_segments == 0
+    # This embedder calls anything over 10 characters truncated, yet only the segment over
+    # 32,000 bytes is a candidate worth counting.
+    embedder = FakeEmbedder(limit=10)
+
+    assert await flag_truncated(repository, embedder) == 1
+    assert await flag_truncated(repository, embedder) == 1
+
+    assert embedder.embedded == []
     assert (await repository.status())[0].truncated_segments == 1
 
 

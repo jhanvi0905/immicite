@@ -156,6 +156,24 @@ async def embed_missing(repository: CorpusRepository, embedder: Embedder) -> int
     return total
 
 
+# No supported embedding model reads more than 32,000 tokens, and every token covers at least
+# one UTF-8 byte, so an embedding text of at most this many bytes cannot have been truncated.
+TRUNCATION_CANDIDATE_BYTES = 32_000
+
+
+async def flag_truncated(repository: CorpusRepository, embedder: Embedder) -> int:
+    """Record which current embeddings cover only the start of their text, without embedding.
+
+    The flag depends only on the text, so segments embedded before truncation was recorded
+    are flagged from their stored text. Returns how many of them are truncated.
+    """
+    rows = await repository.embedded_current_longer_than(TRUNCATION_CANDIDATE_BYTES)
+    texts = [embedding_text(row.context, row.body) for row in rows]
+    over = _report_truncated(embedder, [row.ref for row in rows], texts)
+    await repository.set_truncated({row.id: o for row, o in zip(rows, over, strict=True)})
+    return sum(over)
+
+
 def _report_truncated(embedder: Embedder, refs: Sequence[str], texts: Sequence[str]) -> list[bool]:
     """Which texts the model embeds truncated. Each one is logged as a warning naming its ref."""
     over = embedder.truncated(texts)

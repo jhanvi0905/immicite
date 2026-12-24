@@ -7,7 +7,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus, StoredSegmentText
+from app.domain.corpus import (
+    ParsedDocument,
+    Source,
+    SourceStatus,
+    StoredSegmentText,
+    embedding_text,
+)
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -170,6 +176,21 @@ class InMemoryCorpusRepository:
                 if segment.id in embeddings:
                     segment.embedding = embeddings[segment.id]
                     segment.truncated = segment.id in truncated
+
+    async def embedded_current_longer_than(self, min_bytes: int) -> list[StoredSegmentText]:
+        return [
+            StoredSegmentText(s.id, s.ref, s.context, s.body)
+            for source_id in self.rows
+            for s in self.current(source_id)
+            if s.embedding is not None
+            and len(embedding_text(s.context, s.body).encode()) > min_bytes
+        ]
+
+    async def set_truncated(self, truncated: Mapping[UUID, bool]) -> None:
+        for source_id in self.rows:
+            for segment in self.current(source_id):
+                if segment.id in truncated:
+                    segment.truncated = truncated[segment.id]
 
     async def status(self) -> list[SourceStatus]:
         return [

@@ -310,6 +310,31 @@ class PostgresCorpusRepository:
                 ],
             )
 
+    async def embedded_current_longer_than(self, min_bytes: int) -> list[StoredSegmentText]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    # The same composition as embedding_text(context, body).
+                    """
+                    SELECT id, ref, context, body FROM segments
+                    WHERE is_current AND embedding IS NOT NULL
+                      AND octet_length(context || E'\\n\\n' || body) > :min_bytes
+                    ORDER BY id
+                    """
+                ),
+                {"min_bytes": min_bytes},
+            )
+            return [StoredSegmentText(*row) for row in rows]
+
+    async def set_truncated(self, truncated: Mapping[UUID, bool]) -> None:
+        if not truncated:
+            return
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE segments SET embedding_truncated = :truncated WHERE id = :id"),
+                [{"id": id_, "truncated": t} for id_, t in truncated.items()],
+            )
+
     async def status(self) -> list[SourceStatus]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
