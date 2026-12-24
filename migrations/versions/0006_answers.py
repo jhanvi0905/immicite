@@ -13,15 +13,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # `model` and the token counts are null when the model call failed.
+    # `model`, `requested_model` and the token counts are null when no model call returned.
     op.execute(
         """
         CREATE TABLE answers (
             id uuid PRIMARY KEY,
             asked_at timestamptz NOT NULL DEFAULT now(),
             question text NOT NULL,
-            kind text NOT NULL,
+            kind text NOT NULL CHECK (kind IN ('answer', 'refusal', 'error')),
             model text,
+            requested_model text,
             retrieved jsonb NOT NULL,
             cited_refs text[] NOT NULL,
             uncited_parts int NOT NULL,
