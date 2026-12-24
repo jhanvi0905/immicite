@@ -8,7 +8,14 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.domain.corpus import Authority, ParsedDocument, SegmentView, Source, SourceStatus
+from app.domain.corpus import (
+    Authority,
+    ParsedDocument,
+    SegmentView,
+    Source,
+    SourceStatus,
+    StoredSegmentText,
+)
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -276,7 +283,7 @@ class PostgresCorpusRepository:
             )
         return version_id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[StoredSegmentText]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
@@ -288,7 +295,7 @@ class PostgresCorpusRepository:
                 ),
                 {"limit": limit},
             )
-            return [(id_, ref, context, body) for id_, ref, context, body in rows]
+            return [StoredSegmentText(*row) for row in rows]
 
     async def set_embeddings(
         self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()
@@ -308,6 +315,31 @@ class PostgresCorpusRepository:
                     {"id": id_, "embedding": _vector(v), "truncated": id_ in truncated}
                     for id_, v in embeddings.items()
                 ],
+            )
+
+    async def embedded_current_longer_than(self, min_bytes: int) -> list[StoredSegmentText]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    # The same composition as embedding_text(context, body).
+                    """
+                    SELECT id, ref, context, body FROM segments
+                    WHERE is_current AND embedding IS NOT NULL
+                      AND octet_length(context || E'\\n\\n' || body) > :min_bytes
+                    ORDER BY id
+                    """
+                ),
+                {"min_bytes": min_bytes},
+            )
+            return [StoredSegmentText(*row) for row in rows]
+
+    async def set_truncated(self, truncated: Mapping[UUID, bool]) -> None:
+        if not truncated:
+            return
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE segments SET embedding_truncated = :truncated WHERE id = :id"),
+                [{"id": id_, "truncated": t} for id_, t in truncated.items()],
             )
 
     async def status(self) -> list[SourceStatus]:

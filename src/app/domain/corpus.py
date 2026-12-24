@@ -163,6 +163,16 @@ class SegmentView:
     captured_on: date
 
 
+@dataclass(frozen=True)
+class StoredSegmentText:
+    """A stored segment's id and ref, with the context and body its embedding is made from."""
+
+    id: UUID
+    ref: str
+    context: str
+    body: str
+
+
 # How much of each ancestor's text a context carries: enough to say what a clause completes.
 LEAD_IN_CHARS = 300
 

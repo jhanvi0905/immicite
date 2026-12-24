@@ -23,7 +23,7 @@ uv run ruff check                    # lint
 uv run ruff format                   # format
 uv run lint-imports                  # layer boundaries
 uv run immicite ingest --authority act   # pull sources; also --source SLUG, --dry-run
-uv run immicite embed                # embed segments that have none (needs VOYAGE_API_KEY)
+uv run immicite embed                # embed segments that have none, flag truncated ones (needs VOYAGE_API_KEY)
 uv run immicite status               # what the corpus holds
 uv run uvicorn app.main:app --reload # run the API on http://localhost:8000
 ```

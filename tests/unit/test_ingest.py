@@ -183,6 +183,32 @@ async def test_an_over_limit_input_is_reported_by_ref_when_backfilled(repository
     assert (await repository.status())[0].truncated_segments == 1
 
 
+class TokenizerUnavailableEmbedder(FakeEmbedder):
+    """An embedder whose token count fails, as when the tokenizer cannot be downloaded."""
+
+    def truncated(self, texts):
+        raise OSError("tokenizer unavailable")
+
+
+async def test_a_tokenizer_failure_on_ingest_aborts_before_any_embedding(repository):
+    embedder = TokenizerUnavailableEmbedder()
+
+    results = await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository, embedder)
+
+    assert results[0].outcome is Outcome.FAILED
+    assert embedder.embedded == []
+
+
+async def test_a_tokenizer_failure_on_backfill_aborts_before_any_embedding(repository):
+    await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository)
+    embedder = TokenizerUnavailableEmbedder()
+
+    with pytest.raises(OSError):
+        await embed_missing(repository, embedder)
+
+    assert embedder.embedded == []
+
+
 async def test_a_failing_source_does_not_stop_the_others(repository):
     reader = FakeSourceReader({"regs": DOCUMENT})  # nothing registered for "missing"
 

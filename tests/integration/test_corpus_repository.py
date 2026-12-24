@@ -20,7 +20,7 @@ from app.domain.corpus import (
 from app.domain.ports import IngestAlreadyRunning
 from app.integrations.db.repository import PostgresCorpusRepository, create_engine
 from app.integrations.fakes import FakeEmbedder, FakeSourceReader
-from app.services.ingest import Outcome, embed_missing, ingest, retire_removed
+from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 
 SOURCE = Source(
     slug="regs",
@@ -45,6 +45,9 @@ DOCUMENT = ParsedDocument((SECTION, FIRST, SECOND), date(2020, 1, 1))
 AMENDED = replace(
     DOCUMENT, segments=(SECTION, FIRST, replace(SECOND, body="Students may not work."))
 )
+# The length of R1(1)'s embedding text. "Students may work." is the longer body, so an
+# embedder with this limit finds only R1(2) over it.
+FIRST_TEXT_LENGTH = len("Regulations\nPart 1\nR1(1)\n\nPermits expire.")
 
 
 async def rows(engine, sql: str, **params):
@@ -181,8 +184,7 @@ async def test_unchanged_segments_keep_their_embedding_across_versions(engine, r
 
 
 async def test_status_counts_segments_embedded_truncated(repository):
-    # "Students may work." is the longer body, so only R1(2) is over this limit.
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
     reader = FakeSourceReader({"regs": DOCUMENT})
     await ingest([SOURCE], reader, repository)
     await embed_missing(repository, over_second)
@@ -197,17 +199,38 @@ async def test_status_counts_segments_embedded_truncated(repository):
 
 
 async def test_ingest_records_segments_embedded_truncated(repository):
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
 
     await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
 
     assert (await repository.status())[0].truncated_segments == 1
 
 
+async def test_embedded_segments_are_flagged_truncated_without_embedding_again(repository):
+    # 31,990 bytes in 15,995 characters: only with its context is the text over 32,000 bytes.
+    long = replace(SECOND, body="é" * 15_995)
+    await ingest(
+        [SOURCE],
+        FakeSourceReader({"regs": replace(DOCUMENT, segments=(SECTION, FIRST, long))}),
+        repository,
+        FakeEmbedder(),
+    )
+    assert (await repository.status())[0].truncated_segments == 0
+    # This embedder calls anything over 10 characters truncated, yet only the segment over
+    # 32,000 bytes is a candidate worth counting.
+    embedder = FakeEmbedder(limit=10)
+
+    assert await flag_truncated(repository, embedder) == 1
+    assert await flag_truncated(repository, embedder) == 1
+
+    assert embedder.embedded == []
+    assert (await repository.status())[0].truncated_segments == 1
+
+
 async def test_the_status_command_shows_the_truncated_count(
     database_url, repository, monkeypatch, capsys
 ):
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
     await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
     monkeypatch.setenv("DATABASE_URL", database_url)
 

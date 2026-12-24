@@ -22,7 +22,7 @@ from app.integrations.http import PoliteClient
 from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
-from app.services.ingest import Outcome, embed_missing, ingest, retire_removed
+from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,7 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="fetch and parse, write nothing"
     )
 
-    commands.add_parser("embed", help="embed current segments that have no embedding")
+    commands.add_parser(
+        "embed",
+        help="embed current segments that have no embedding, then flag truncated embeddings",
+    )
     commands.add_parser("status", help="show what the corpus holds")
     show_parser = commands.add_parser("show", help="print the current segment with a ref")
     show_parser.add_argument("ref", metavar="REF")
@@ -106,10 +109,12 @@ async def _embed(settings: Settings) -> int:
     embedder = VoyageEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
     engine = create_engine(settings.database_url)
     try:
-        count = await embed_missing(PostgresCorpusRepository(engine), embedder)
+        repository = PostgresCorpusRepository(engine)
+        count = await embed_missing(repository, embedder)
+        truncated = await flag_truncated(repository, embedder)
     finally:
         await engine.dispose()
-    print(f"embedded {count} segments")
+    print(f"embedded {count} segments; {truncated} current embeddings are truncated")
     return 0
 
 

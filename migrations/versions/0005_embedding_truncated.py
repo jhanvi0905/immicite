@@ -13,9 +13,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Truncation was never recorded before, so existing embeddings start as not truncated;
-    # the next embed of a segment sets the true value.
+    # Truncation was never recorded before, so existing rows start as not truncated;
+    # `immicite embed` sets the true value from their text. The default is dropped so every
+    # insert must supply one.
     op.execute("ALTER TABLE segments ADD COLUMN embedding_truncated boolean NOT NULL DEFAULT false")
+    op.execute("ALTER TABLE segments ALTER COLUMN embedding_truncated DROP DEFAULT")
 
 
 def downgrade() -> None:

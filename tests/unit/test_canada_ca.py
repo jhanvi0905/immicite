@@ -201,6 +201,31 @@ def test_an_overlay_heading_neither_starts_nor_nests_a_segment():
     ]
 
 
+def test_a_dialog_heading_inside_a_table_cell_stays_on_its_row():
+    page = b"""<html><body><main><h2>Fees</h2>
+    <table>
+      <tr><th>Fee</th><th>Amount</th></tr>
+      <tr>
+        <td>Biometrics
+          <section id="bio" class="mfp-hide modal-dialog modal-content overlay-def">
+            <header class="modal-header"><h2 class="modal-title">What biometrics are</h2></header>
+            <div class="modal-body"><p>Fingerprints and a photo.</p></div>
+          </section>
+        </td>
+        <td>$85</td>
+      </tr>
+    </table>
+    <h3>Step 2</h3><p>Pay online.</p>
+    </main></body></html>"""
+    assert [(s.heading_path[1:], s.body) for s in parse(SOURCE, page).segments] == [
+        (
+            ("Fees",),
+            "Fee | Amount\nBiometrics; What biometrics are; Fingerprints and a photo. | $85",
+        ),
+        (("Fees", "Step 2"), "Pay online."),
+    ]
+
+
 def test_page_furniture_is_left_out(segments):
     text = " ".join(s.body for s in segments.values())
     for furniture in ("Language selection", "Apply", "On this page", "Date modified", "About this"):

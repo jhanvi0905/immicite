@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 # Input tokens each model reads. Voyage embeds only the start of a longer input.
-CONTEXT_TOKENS = {"voyage-3.5": 32_000, "voyage-3.5-lite": 32_000, "voyage-3-large": 32_000}
+CONTEXT_TOKENS = {"voyage-3.5": 32_000}
 
 # Voyage prepends this to every input embedded as a document, inside the same context.
 DOCUMENT_PROMPT = "Represent the document for retrieval: "
@@ -28,6 +28,8 @@ class VoyageEmbedder:
         self._client = client
         self._model = model
         self._dimensions = dimensions
+        if model not in CONTEXT_TOKENS:
+            raise ValueError(f"no input token limit known for embedding model {model!r}")
         self._limit = CONTEXT_TOKENS[model]
         self._count_tokens = count_tokens
 
