@@ -9,7 +9,7 @@ order; when each is built is decided as the work proceeds.
 **Current today:** ingest of the law and a starter set of pages, links between segments,
 and named authority levels. Everything else is Planned.
 
-Scope: docs/product-brief.md. Decisions: docs/decisions/. Current MVP direction: ADR 0019.
+Scope: docs/product-brief.md. Decisions: docs/decisions/. **Current direction: ADR 0001 (prototype first).** This document still describes the earlier, larger design; ADR references below point to the superseded ADRs in git history. Where it disagrees with ADR 0001, ADR 0001 wins. It is rewritten to match v0.1 as part of the v0.1 docs work.
 
 ## 1. Purpose and scope
 The system answers practitioners' questions about Canadian immigration and citizenship
@@ -115,8 +115,9 @@ and public policies at their own authority level.
 3. Rewrite the question into search terms.
 4. Run hybrid search over current segments: top 50 by vector (with iterative scans when
    filtered) and top 50 by full-text, fused with reciprocal rank fusion.
-5. Rerank the top 40 and keep 8. Reserve up to 2 of the 8 for Act and Regulations
-   segments when any are in the top 40, so conflicts with the law stay visible.
+5. Rerank every fused candidate with a cross-encoder and keep 8; on failure, keep the
+   fused order and record it (ADR 0003). Reserving up to 2 of the 8 for Act and
+   Regulations segments, so conflicts with the law stay visible, waits for conflict cases.
 6. When the question turns on a row of an official list, look the row up exactly and add
    it to the evidence (ADR 0014). Code runs the lookup; the model does not.
 7. Generate structured output from that evidence only.
@@ -216,10 +217,12 @@ reason embedding does not (ADR 0010).
   manifest, which citation links are built from.
 - **Version:** source, content hash, raw payload, captured date, published date.
   Append-only.
-- **Segment:** version, parent segment, ref, kind, depth, heading path, body (its own
-  text only), official URL (to the clause or heading where the publisher allows), text
+- **Segment:** version, parent segment, ref, kind (`section`, `subsection`, `rows` for a
+  row group of an oversized table, ADR 0002; law segments have their own kinds), depth,
+  heading path, body (its own text only), official URL (to the clause or heading where the publisher allows), text
   hash, last-amended date, language, `is_current`, 1,024-dimension embedding (empty
-  until embedded), generated full-text vector, and the publisher's anchor.
+  until embedded), `embedding_truncated` (the embedding covers only the start of the
+  text, ADR 0002), generated full-text vector, and the publisher's anchor.
 - **Segment link:** segment, position, origin (page link or law cross-reference), link
   text, normalised target address and fragment, target class, and the ref the target
   would have. No foreign key on the target, and whether the target is held is never
@@ -495,7 +498,9 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - The confidence threshold for program detection.
 - Path prefixes for every program section.
 - Ref prefixes for the Citizenship Act and Regulations.
-- Which segment levels are embedded and retrieved, and how long page sections are split.
+- Which segment levels are embedded and retrieved. Oversized tables are split into row
+  groups and other over-limit sections are embedded truncated and flagged (ADR 0002); how
+  long prose sections are split stays open.
 - Whether admission by citation count is sticky.
 - Whether rollback also holds a source, so the next run does not undo it.
 - The per-run limits, and where alerts and run summaries are sent.

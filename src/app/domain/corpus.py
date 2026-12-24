@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -22,6 +23,11 @@ class Authority(StrEnum):
     MINISTERIAL_INSTRUCTIONS = "ministerial_instructions"  # and public policies
     OFFICER_INSTRUCTIONS = "officer_instructions"
     PUBLIC_GUIDANCE = "public_guidance"
+
+    @property
+    def label(self) -> str:
+        """How the level is shown in citations: "Regulations", "Officer instructions"."""
+        return self.value.replace("_", " ").capitalize()
 
     @property
     def rank(self) -> int:
@@ -140,8 +146,45 @@ class SourceStatus:
     versions: int
     current_segments: int
     unembedded_segments: int
+    truncated_segments: int
     published_on: date | None
     last_checked_at: datetime | None
+
+
+@dataclass(frozen=True)
+class SegmentView:
+    """A stored segment as it is read back for citing: its text and where it comes from."""
+
+    id: UUID
+    ref: str
+    source_slug: str
+    source_title: str
+    authority: Authority
+    url: str
+    heading_path: tuple[str, ...]
+    context: str
+    body: str
+    last_amended_on: date | None
+    captured_on: date
+
+    @property
+    def citation_title(self) -> str:
+        """`R205(c) · Regulations · Immigration and Refugee Protection Regulations · as of DATE`.
+
+        DATE is the last amendment, or the capture date for a segment never amended.
+        """
+        as_of = self.last_amended_on or self.captured_on
+        return f"{self.ref} · {self.authority.label} · {self.source_title} · as of {as_of}"
+
+
+@dataclass(frozen=True)
+class StoredSegmentText:
+    """A stored segment's id and ref, with the context and body its embedding is made from."""
+
+    id: UUID
+    ref: str
+    context: str
+    body: str
 
 
 # How much of each ancestor's text a context carries: enough to say what a clause completes.

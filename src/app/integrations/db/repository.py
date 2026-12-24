@@ -1,6 +1,10 @@
-"""Postgres implementation of the corpus repository. The schema lives in migrations/."""
+"""Postgres implementations of the corpus repository, segment search and trace store.
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+The schema lives in migrations/.
+"""
+
+import json
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -8,7 +12,15 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.answers import AskResult
+from app.domain.corpus import (
+    Authority,
+    ParsedDocument,
+    SegmentView,
+    Source,
+    SourceStatus,
+    StoredSegmentText,
+)
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -143,6 +155,7 @@ class PostgresCorpusRepository:
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
         contexts: Mapping[str, str],
+        truncated: Collection[str] = (),
     ) -> UUID:
         version_id = uuid4()
         ids = {segment.ref: uuid4() for segment in document.segments}
@@ -164,6 +177,7 @@ class PostgresCorpusRepository:
                 "last_amended_on": s.last_amended_on,
                 "language": source.language,
                 "embedding": _vector(embeddings.get(s.ref)),
+                "embedding_truncated": s.ref in truncated,
             }
             for position, s in enumerate(document.segments)
         ]
@@ -226,11 +240,12 @@ class PostgresCorpusRepository:
                     INSERT INTO segments
                         (id, version_id, parent_id, ref, kind, depth, position, heading_path,
                          context, body, url, anchor, text_hash, last_amended_on, language,
-                         is_current, embedding)
+                         is_current, embedding, embedding_truncated)
                     VALUES
                         (:id, :version_id, :parent_id, :ref, :kind, :depth, :position,
                          CAST(:heading_path AS text[]), :context, :body, :url, :anchor, :text_hash,
-                         :last_amended_on, :language, true, CAST(:embedding AS vector))
+                         :last_amended_on, :language, true, CAST(:embedding AS vector),
+                         :embedding_truncated)
                     """
                 ),
                 rows,
@@ -253,7 +268,9 @@ class PostgresCorpusRepository:
                 await conn.execute(
                     text(
                         """
-                        UPDATE segments new SET embedding = old.embedding
+                        UPDATE segments new
+                        SET embedding = old.embedding,
+                            embedding_truncated = old.embedding_truncated
                         FROM segments old
                         WHERE new.version_id = :version_id
                           AND old.version_id = :previous_version_id
@@ -271,27 +288,63 @@ class PostgresCorpusRepository:
             )
         return version_id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[StoredSegmentText]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
                     """
-                    SELECT id, context, body FROM segments
+                    SELECT id, ref, context, body FROM segments
                     WHERE is_current AND embedding IS NULL AND body <> ''
                     ORDER BY id LIMIT :limit
                     """
                 ),
                 {"limit": limit},
             )
-            return [(id_, context, body) for id_, context, body in rows]
+            return [StoredSegmentText(*row) for row in rows]
 
-    async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None:
+    async def set_embeddings(
+        self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()
+    ) -> None:
         if not embeddings:
             return
         async with self._engine.begin() as conn:
             await conn.execute(
-                text("UPDATE segments SET embedding = CAST(:embedding AS vector) WHERE id = :id"),
-                [{"id": id_, "embedding": _vector(v)} for id_, v in embeddings.items()],
+                text(
+                    """
+                    UPDATE segments
+                    SET embedding = CAST(:embedding AS vector), embedding_truncated = :truncated
+                    WHERE id = :id
+                    """
+                ),
+                [
+                    {"id": id_, "embedding": _vector(v), "truncated": id_ in truncated}
+                    for id_, v in embeddings.items()
+                ],
+            )
+
+    async def embedded_current_longer_than(self, min_bytes: int) -> list[StoredSegmentText]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    # The same composition as embedding_text(context, body).
+                    """
+                    SELECT id, ref, context, body FROM segments
+                    WHERE is_current AND embedding IS NOT NULL
+                      AND octet_length(context || E'\\n\\n' || body) > :min_bytes
+                    ORDER BY id
+                    """
+                ),
+                {"min_bytes": min_bytes},
+            )
+            return [StoredSegmentText(*row) for row in rows]
+
+    async def set_truncated(self, truncated: Mapping[UUID, bool]) -> None:
+        if not truncated:
+            return
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE segments SET embedding_truncated = :truncated WHERE id = :id"),
+                [{"id": id_, "truncated": t} for id_, t in truncated.items()],
             )
 
     async def status(self) -> list[SourceStatus]:
@@ -305,6 +358,9 @@ class PostgresCorpusRepository:
                         (SELECT count(*) FROM source_versions v WHERE v.source_id = src.id),
                         count(seg.id),
                         count(seg.id) FILTER (WHERE seg.embedding IS NULL AND seg.body <> ''),
+                        count(seg.id) FILTER (
+                            WHERE seg.embedding IS NOT NULL AND seg.embedding_truncated
+                        ),
                         max(ver.published_on),
                         src.last_checked_at
                     FROM sources src
@@ -317,3 +373,181 @@ class PostgresCorpusRepository:
                 )
             )
             return [SourceStatus(*row) for row in rows]
+
+
+# A segment with its source, for SegmentView. Callers add the WHERE clause.
+_SEGMENT_VIEW_SQL = """
+    SELECT seg.id, seg.ref, src.slug, src.title, src.authority, seg.url, seg.heading_path,
+           seg.context, seg.body, seg.last_amended_on,
+           (ver.captured_at AT TIME ZONE 'UTC')::date
+    FROM segments seg
+    JOIN source_versions ver ON ver.id = seg.version_id
+    JOIN sources src ON src.id = ver.source_id
+"""
+
+
+def _segment_view(row) -> SegmentView:
+    id_, ref, slug, title, authority, url, heading_path, context, body, amended, captured = row
+    return SegmentView(
+        id=id_,
+        ref=ref,
+        source_slug=slug,
+        source_title=title,
+        authority=Authority(authority),
+        url=url,
+        heading_path=tuple(heading_path),
+        context=context,
+        body=body,
+        last_amended_on=amended,
+        captured_on=captured,
+    )
+
+
+class PostgresSegmentSearch:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def get_current(self, ref: str) -> SegmentView | None:
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(_SEGMENT_VIEW_SQL + " WHERE seg.is_current AND seg.ref = :ref"),
+                    {"ref": ref},
+                )
+            ).first()
+        return None if row is None else _segment_view(row)
+
+    async def get_many(self, ids: Sequence[UUID]) -> list[SegmentView]:
+        if not ids:
+            return []
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(_SEGMENT_VIEW_SQL + " WHERE seg.id = ANY(CAST(:ids AS uuid[]))"),
+                {"ids": list(ids)},
+            )
+            by_id = {view.id: view for view in map(_segment_view, rows)}
+        return [by_id[id_] for id_ in ids if id_ in by_id]
+
+    async def list_current(self, source_slugs: Collection[str] = ()) -> list[SegmentView]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    _SEGMENT_VIEW_SQL
+                    + """
+                    JOIN authority_levels lvl ON lvl.name = src.authority
+                    WHERE seg.is_current
+                      AND (cardinality(CAST(:slugs AS text[])) = 0
+                           OR src.slug = ANY(CAST(:slugs AS text[])))
+                    ORDER BY lvl.rank, src.slug, seg.position
+                    """
+                ),
+                {"slugs": list(source_slugs)},
+            )
+            return [_segment_view(row) for row in rows]
+
+    async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    """
+                    SELECT id FROM segments
+                    WHERE is_current AND embedding IS NOT NULL
+                    ORDER BY embedding <=> CAST(:embedding AS vector)
+                    LIMIT :limit
+                    """
+                ),
+                {"embedding": _vector(embedding), "limit": limit},
+            )
+            return [row.id for row in rows]
+
+    async def text_search(self, query: str, limit: int) -> list[UUID]:
+        # plainto_tsquery ANDs the terms; a long question would then match nothing, so the
+        # terms are ORed. Only stopwords or punctuation gives an empty query, matching nothing.
+        # The query uses the 'english' config, while tsv uses 'french' for language='fr'
+        # segments: a French source would need a per-language query config. All sources
+        # are English today.
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    """
+                    WITH q AS (
+                        SELECT replace(
+                            plainto_tsquery('english', :query)::text, '&', '|'
+                        )::tsquery AS query
+                    )
+                    SELECT id FROM segments, q
+                    WHERE is_current AND tsv @@ q.query
+                    ORDER BY ts_rank_cd(tsv, q.query) DESC, id
+                    LIMIT :limit
+                    """
+                ),
+                {"query": query, "limit": limit},
+            )
+            return [row.id for row in rows]
+
+
+class PostgresTraceStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def record(self, result: AskResult) -> UUID:
+        retrieved = [
+            {
+                "ref": found.segment.ref,
+                "routed": found.routed,
+                "vector_rank": found.vector_rank,
+                "text_rank": found.text_rank,
+            }
+            for found in result.retrieval.segments
+        ]
+        answer = {
+            "verdict_notice": result.verdict_notice,
+            "parts": [
+                {"text": part.text, "citations": list(part.citation_numbers)}
+                for part in result.parts
+            ],
+            "citations": [
+                {
+                    "number": citation.number,
+                    "ref": citation.segment.ref,
+                    "cited_texts": list(citation.cited_texts),
+                }
+                for citation in result.citations
+            ],
+        }
+        usage = result.usage
+        trace_id = uuid4()
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO answers (
+                        id, question, kind, model, requested_model, retrieved, cited_refs,
+                        uncited_parts, input_tokens, output_tokens, cost_usd, latency_ms, error,
+                        answer
+                    ) VALUES (
+                        :id, :question, :kind, :model, :requested_model,
+                        CAST(:retrieved AS jsonb), CAST(:cited_refs AS text[]), :uncited_parts,
+                        :input_tokens, :output_tokens, :cost_usd, :latency_ms, :error,
+                        CAST(:answer AS jsonb)
+                    )
+                    """
+                ),
+                {
+                    "id": trace_id,
+                    "question": result.question,
+                    "kind": result.kind.value,
+                    "model": usage.model if usage else None,
+                    "requested_model": usage.requested_model if usage else None,
+                    "retrieved": json.dumps(retrieved),
+                    "cited_refs": [citation.segment.ref for citation in result.citations],
+                    "uncited_parts": result.uncited_parts,
+                    "input_tokens": usage.input_tokens if usage else None,
+                    "output_tokens": usage.output_tokens if usage else None,
+                    "cost_usd": result.cost_usd,
+                    "latency_ms": result.latency_ms,
+                    "error": result.error,
+                    "answer": json.dumps(answer),
+                },
+            )
+        return trace_id

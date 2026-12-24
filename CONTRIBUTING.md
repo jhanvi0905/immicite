@@ -23,9 +23,40 @@ uv run ruff check                    # lint
 uv run ruff format                   # format
 uv run lint-imports                  # layer boundaries
 uv run immicite ingest --authority act   # pull sources; also --source SLUG, --dry-run
+uv run immicite embed                # embed segments that have none, flag truncated ones (needs VOYAGE_API_KEY)
 uv run immicite status               # what the corpus holds
+uv run immicite search "..."         # list the segments retrieved for a question (needs VOYAGE_API_KEY)
+uv run immicite ask "..."            # answer a question with cited segments (needs VOYAGE_API_KEY and Anthropic credentials)
+uv run immicite eval                 # answer the gold set and judge it (needs VOYAGE_API_KEY and Anthropic credentials; paid)
+uv run immicite eval --retrieval-only # score retrieval only (needs VOYAGE_API_KEY)
 uv run uvicorn app.main:app --reload # run the API on http://localhost:8000
 ```
+
+The `Makefile` wraps the common ones: `make up migrate ingest embed status`,
+`make search Q="..."`, `make ask Q="..."`, `make eval` (add `ARGS=--retrieval-only`), and
+`make check` runs the same gates as CI.
+
+## Running the eval
+`uv run immicite eval` answers each case in the published gold set (`evals/cases/pgwp.yaml`;
+pass `--cases PATH` to choose others) and scores it: retrieval hit, citation support (a
+judge on the judge model checks each citation against its claim), refusals and
+rules-not-verdict (refuse cases refused, rules-not-verdict cases answered with no verdict),
+answer cases answered, uncited parts, p50 and p95 latency and cost per answer. It calls
+Anthropic for every answer and citation, so it costs money. If an answer or a judge call
+fails (a spend cap, or an error retrying could not fix), the eval stops with the cause and
+writes nothing. `--retrieval-only` scores retrieval alone and makes no Anthropic calls. The
+run writes:
+- `evals/results/latest.md` (committed): the summary (each targeted score against the v0.1
+  milestone's target in issue #28, model and retrieval settings, corpus date) and, per
+  case, its id, category, expected refs, top 5 retrieved refs and hit, plus the answer
+  scores in a full eval. Refs and scores only, never segment or answer text.
+- The summary table in `README.md`, between the `results:start` and `results:end` markers.
+- `evals/results/runs/<UTC timestamp>.json` (gitignored): the full detail of the run,
+  answer text included.
+
+`--include-heldout` also scores `evals/cases/heldout.yaml`. Held-out results go to the
+run detail only, never to `latest.md` or the README. Commit `latest.md` and the README
+table with any change that moves the numbers.
 
 To add a document to the corpus, add an entry to `sources.yaml` and run the ingest.
 A page entry has no slug: it is derived from the page's address.

@@ -9,14 +9,16 @@
 
 sources:
   # ---- Law ----
+  # Fetched from Justice Canada's XML repository on GitHub: laws-lois.justice.gc.ca
+  # challenges automated clients (#40). Citations still link to web_url.
   - slug: irpa
     title: Immigration and Refugee Protection Act
     authority: act
     kind: law_xml
     ref_prefix: A
     web_url: https://laws-lois.justice.gc.ca/eng/acts/I-2.5/
-    url: https://laws-lois.justice.gc.ca/eng/XML/I-2.5.xml
-    licence: Reproduction of Federal Law Order (SI/97-5)
+    url: https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/eng/acts/I-2.5.xml
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence – Canada
 
   - slug: irpr
     title: Immigration and Refugee Protection Regulations
@@ -24,8 +26,8 @@ sources:
     kind: law_xml
     ref_prefix: R
     web_url: https://laws-lois.justice.gc.ca/eng/regulations/SOR-2002-227/
-    url: https://laws-lois.justice.gc.ca/eng/XML/SOR-2002-227.xml
-    licence: Reproduction of Federal Law Order (SI/97-5)
+    url: https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/eng/regulations/SOR-2002-227.xml
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence – Canada
 
   # ---- Officer instructions (program delivery instructions) ----
   - title: "Study permits: Who needs a study permit"
@@ -83,6 +85,41 @@ sources:
     kind: web_page
     programs: [pgwp]
     url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: Field of study requirement"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/field-of-study.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: Currently eligible CIP codes"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/field-of-study/currently-eligible.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: Language test results"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/language-results.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: Get the right documents"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/get-documents.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: How to apply"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/apply.html
     licence: Canada.ca terms and conditions (non-commercial reproduction)
 
   - title: "Express Entry: Canadian Experience Class eligibility"

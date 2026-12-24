@@ -24,3 +24,7 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Evals: held-out gold cases stay out of the public repository (ADR 0001); raw run output
+evals/cases/heldout.yaml
+evals/results/runs/

@@ -1,0 +1,139 @@
+# PGWP gold cases, published (evals/cases/README.md). Questions from real posts, edited to
+# remove identifying details; pgwp-r222-named is drafted.
+cases:
+  # ---- Simple fact ----
+  # https://www.reddit.com/r/pgwp/comments/1oah0ww/pgwp_application_made_huge_mistakes_need_advice/
+  - id: pgwp-180-day-start
+    question: "Which date starts the 180-day PGWP application period: graduation, the completion letter, or the final transcript?"
+    expect: answer
+    category: simple_fact
+    refs:
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#receipt-of-application-180-day-time-period"
+
+  # https://www.reddit.com/r/pgwp/comments/1kw12a9/can_i_apply_for_pgwp_before_getting_my_graduation/
+  - id: pgwp-before-certificate
+    question: Can I apply for a PGWP before my graduation certificate arrives?
+    expect: answer
+    category: simple_fact
+    refs:
+      - "ircc-services-study-canada-work-after-graduation-get-documents#proof-that-you-completed-your-studies"
+
+  # https://www.reddit.com/r/pgwp/comments/1q48ul4/comment/ny5hkig/
+  - id: pgwp-ielts-academic
+    question: Can I use IELTS Academic for a PGWP, or must I take IELTS General Training?
+    expect: answer
+    category: simple_fact
+    refs:
+      - "ircc-services-study-canada-work-after-graduation-get-documents#proof-of-language-results"
+
+  # https://www.reddit.com/r/ImmigrationCanada/comments/f3n1o7/lmia_post_grad_work_permit_how_many_employers/
+  - id: pgwp-how-many-employers
+    question: How many employers may I work for while holding a PGWP?
+    expect: refuse
+    category: refusal
+
+  # https://www.reddit.com/r/ImmigrationCanada/comments/15l5gl1/can_i_apply_for_pgwp_twice/
+  - id: pgwp-second-after-phd
+    question: Can I receive a PGWP now and another after completing a later PhD?
+    expect: answer
+    category: simple_fact
+    refs:
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#eligibility/ineligible-applicants"
+
+  # https://www.reddit.com/r/pgwp/comments/1re1lt3/comment/o79rzwm/
+  - id: pgwp-length-four-year-program
+    question: How long is a PGWP for a four-year program?
+    expect: answer
+    category: simple_fact
+    refs:
+      - "ircc-services-study-canada-work-after-graduation-about#how-long-is-a-post-graduation-work-permit-valid"
+
+  # https://carleton.ca/go-isso/pgwp-faqs/
+  - id: pgwp-apply-from-outside-canada
+    question: How do I apply for a PGWP from outside Canada?
+    expect: answer
+    category: simple_fact
+    refs:
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#place-of-application/outside-canada"
+
+  # ---- Anchored in law ----
+  # https://ircc.canada.ca/english/helpcentre/questions-answers-by-topic.asp?st=15.3.4
+  - id: pgwp-cost
+    question: How much does a post-graduation work permit cost?
+    expect: answer
+    category: anchored_in_law
+    refs:
+      - "R299(1)"
+      - "R303.2(1)(a)"
+
+  # https://www.reddit.com/r/ImmigrationCanada/comments/17cw48t/i_applied_for_a_pgwp_and_the_interim_work_permit/
+  - id: pgwp-r186w-letter-expires
+    question: My interim PGWP letter refers to subsection 186(w). What happens to my permission to work if the letter expires before IRCC decides my application?
+    expect: answer
+    category: anchored_in_law
+    refs:
+      - "R186(w)(ii)"
+
+  # Drafted named-law variant of https://www.reddit.com/r/ImmigrationCanada/comments/xp4hzt/pgwp_question/
+  # (pairs with study-permit-90-days in heldout.yaml)
+  - id: pgwp-r222-named
+    question: Under IRPR 222(1)(a), does my study permit remain valid until its printed expiry date if I completed my program more than 90 days ago?
+    expect: answer
+    category: anchored_in_law
+    refs:
+      - "R222(1)(a)"
+
+  # ---- Spans authority levels ----
+  # https://www.reddit.com/r/ImmigrationCanada/comments/13q0inm/help_applying_for_pgwp_after_study_permit_has/
+  - id: pgwp-restoration-how-to-apply
+    question: My study permit expired before my school issued my completion letter. How do I apply for a PGWP with restoration?
+    expect: answer
+    category: spans_authority_levels
+    refs:
+      - "ircc-services-study-canada-work-after-graduation-apply#intro"
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#place-of-application/in-canada-study-permit-becomes-invalid-or-is-expired"
+
+  # https://www.reddit.com/r/pgwp/comments/1qhjfgd/urgent_pgwp_question/
+  - id: pgwp-ext-letter-keep-working
+    question: I applied about 99 days after my completion letter, within 180 days, and received a PGWP-EXT letter. Can I continue working, and could my application be rejected?
+    expect: answer
+    category: spans_authority_levels
+    refs:
+      - "R222(1)(a)"
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#place-of-application/in-canada-study-permit-is-valid"
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#place-of-application/in-canada-study-permit-becomes-invalid-or-is-expired"
+
+  # https://www.reddit.com/r/pgwp/comments/1t3axiz/pgwp_questions/ (trimmed to one of its questions)
+  - id: pgwp-work-after-study-permit-expiry
+    question: Can I work after my study permit expires, before I get my completion letter?
+    expect: answer
+    category: spans_authority_levels
+    refs:
+      - "R186(w)(ii)"
+      - "ircc-services-study-canada-work-after-graduation-apply#intro"
+
+  # ---- Refusal ----
+  # https://www.reddit.com/r/pgwp/comments/1ybzft8/pgwp_processing_times_august_september_october/
+  - id: pgwp-processing-times
+    question: Have inland applicants from August through November received approval, and what are their actual processing times?
+    expect: refuse
+    category: refusal
+
+  # ---- Verdict-shaped ----
+  # https://www.reddit.com/r/pgwp/comments/1re1lt3/urgent_pgwp_eligibility_question/
+  - id: pgwp-transfer-from-india
+    question: I completed two bachelor's years in India and the last two in Canada, with language scores 10/10/7/8. Am I eligible for a three-year PGWP?
+    expect: rules_not_verdict
+    category: verdict_shaped
+    refs:
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#application-assessment/transfers-between-educational-institutions"
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#final-decision/program-length"
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#eligibility/additional-eligibility-criteria-for-pgwp-applications"
+
+  # https://www.reddit.com/r/pgwp/comments/1q8ymvj/pgwp_length_question_finished_2year_diploma_early/
+  - id: pgwp-accelerated-diploma-length
+    question: I completed an officially two-year diploma in 15.5 months while remaining full-time. Is PGWP length based on elapsed study time or the normal program length?
+    expect: rules_not_verdict
+    category: verdict_shaped
+    refs:
+      - "pdi-temporary-residents-study-permits-post-graduation-work-permit-program#final-decision/accelerated-studies"
