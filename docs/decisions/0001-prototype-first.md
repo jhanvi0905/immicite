@@ -33,9 +33,10 @@ citation.
   span names the segment it cites and quotes the exact text. Each segment is one
   `search_result` block (official URL as source, ref, authority, source title and date as
   title, context then body as its text blocks) with citations enabled; each cited span comes
-  back as a `search_result_location` whose `search_result_index` is the segment's position. An answer with no citations is
-  turned into a refusal in code. Models: Sonnet 5.5 for answers, Haiku 5.5 for judging,
-  Voyage `voyage-3.5` at 1,024 dimensions for embeddings. The answer model is configuration.
+  back as a `search_result_location` whose `search_result_index` is the segment's position.
+  An answer with no citations is turned into a refusal in code. Models: Sonnet 5.5 for
+  answers, Haiku 5.5 for judging, Voyage `voyage-3.5` at 1,024 dimensions for embeddings.
+  The answer model is configuration.
 - **Every answer is traced:** retrieved refs and ranks, cited refs, model, tokens, cost and
   latency, so a retrieval miss can be told from a generation miss.
 - **Quality is measured on a gold set written by the founder** before retrieval is built:

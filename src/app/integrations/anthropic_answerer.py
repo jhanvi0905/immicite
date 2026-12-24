@@ -23,6 +23,8 @@ MAX_TOKENS = 4096
 MAX_ATTEMPTS = 3
 FIRST_WAIT_SECONDS = 1.0
 MAX_WAIT_SECONDS = 30.0
+# A 429's retry-after is honoured exactly up to this; asked to wait longer, we fail instead.
+MAX_RETRY_AFTER_SECONDS = 60.0
 # Server-side refusal fallback: on a policy decline the API re-runs the request on the
 # model's default fallback inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -51,15 +53,6 @@ def anthropic_client(api_key: str | None = None) -> anthropic.AsyncAnthropic:
     Without `api_key` the SDK finds credentials itself (ANTHROPIC_API_KEY or `ant auth login`).
     """
     return anthropic.AsyncAnthropic(api_key=api_key, max_retries=0)
-
-
-def search_result_title(segment: SegmentView) -> str:
-    """`R205(c) · Regulations · Immigration and Refugee Protection Regulations · as of DATE`."""
-    as_of = segment.last_amended_on or segment.captured_on
-    return (
-        f"{segment.ref} · {segment.authority.label} · {segment.source_title}"
-        f" · as of {as_of.isoformat()}"
-    )
 
 
 class AnthropicAnswerer:
@@ -92,7 +85,12 @@ class AnthropicAnswerer:
                 await self._sleep(wait)
         return ModelAnswer(
             parts=tuple(_part(block) for block in response.content if block.type == "text"),
-            usage=Usage(response.model, response.usage.input_tokens, response.usage.output_tokens),
+            usage=Usage(
+                response.model,
+                response.usage.input_tokens,
+                response.usage.output_tokens,
+                requested_model=self._model,
+            ),
             stop_reason=response.stop_reason or "",
         )
 
@@ -101,7 +99,7 @@ class AnthropicAnswerer:
             {
                 "type": "search_result",
                 "source": segment.url,
-                "title": search_result_title(segment),
+                "title": segment.citation_title,
                 # The context carries the parents' lead-in a subclause reads on from.
                 "content": [
                     {"type": "text", "text": text}
@@ -147,15 +145,19 @@ def _retry_wait(exc: anthropic.APIError, attempt: int) -> float | None:
     if exc.response.headers.get("x-should-retry") == "false":
         return None
     if exc.status_code == 429:
-        return _retry_after(exc) or jittered
+        retry_after = _retry_after(exc)
+        if retry_after is None:
+            return jittered
+        return retry_after if retry_after <= MAX_RETRY_AFTER_SECONDS else None
     if exc.status_code in (408, 409) or exc.status_code >= 500:  # 529 is overload
         return jittered
     return None
 
 
 def _retry_after(exc: anthropic.APIStatusError) -> float | None:
+    """The retry-after header in seconds, if there is a numeric one."""
     try:
-        return min(float(exc.response.headers["retry-after"]), MAX_WAIT_SECONDS)
+        return float(exc.response.headers["retry-after"])
     except (KeyError, ValueError):
         return None
 
@@ -168,4 +170,11 @@ def _describe(exc: anthropic.APIError) -> str:
             "Anthropic spend limit reached (enforced_spend_limit_reached): requests fail "
             "until the limit resets or is raised in the Claude Console"
         )
-    return f"Anthropic API error {exc.status_code} ({exc.type}): {exc.api_message or exc}"
+    described = f"Anthropic API error {exc.status_code} ({exc.type}): {exc.api_message or exc}"
+    retry_after = _retry_after(exc) if exc.status_code == 429 else None
+    if retry_after is not None and retry_after > MAX_RETRY_AFTER_SECONDS:
+        described += (
+            f"; the server asked to retry after {retry_after:g}s, longer than the"
+            f" {MAX_RETRY_AFTER_SECONDS:g}s this waits, so it was not retried"
+        )
+    return described

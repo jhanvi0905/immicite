@@ -113,7 +113,7 @@ class FakeAnswerModel:
         self.parts = tuple(parts)
         self.raises = raises
         self.stop_reason = stop_reason
-        self.usage = usage or Usage("fake-model", 1000, 100)
+        self.usage = usage or Usage("fake-model", 1000, 100, requested_model="fake-model")
         self.received: list[SegmentView] = []
 
     async def answer(self, question: str, segments: Sequence[SegmentView]) -> ModelAnswer:

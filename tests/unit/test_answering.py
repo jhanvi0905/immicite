@@ -93,6 +93,18 @@ async def test_uncited_parts_are_counted(search):
     assert result.uncited_parts == 1
 
 
+async def test_a_part_whose_cites_all_name_segments_not_sent_counts_as_uncited(search):
+    parts = (
+        ModelPart("A cited claim.", ((0, "x"),)),
+        ModelPart("A claim citing only a segment that was never sent.", ((99, "y"),)),
+    )
+
+    result = await run(search, FakeAnswerModel(parts=parts))
+
+    assert result.parts[1].citation_numbers == ()
+    assert result.uncited_parts == 1
+
+
 async def test_a_model_failure_is_an_error_result_not_an_exception(search):
     result = await run(search, FakeAnswerModel(raises=RuntimeError("boom")))
 
@@ -124,13 +136,26 @@ async def test_a_verdict_shaped_question_gets_the_notice(search):
 
 async def test_an_answer_carries_its_cost(search):
     model = FakeAnswerModel(
-        parts=(ModelPart("A claim.", ((0, "x"),)),), usage=Usage("fake-model", 1_000_000, 100_000)
+        parts=(ModelPart("A claim.", ((0, "x"),)),),
+        usage=Usage("fake-model", 1_000_000, 100_000, requested_model="fake-model"),
     )
 
     result = await run(search, model)
 
     assert result.cost_usd == 3.0
     assert result.usage.input_tokens == 1_000_000
+
+
+async def test_an_unpriced_served_model_is_priced_at_the_requested_model_with_a_warning(
+    search, caplog
+):
+    usage = Usage("fake-fallback", 1_000_000, 100_000, requested_model="fake-model")
+    model = FakeAnswerModel(parts=(ModelPart("A claim.", ((0, "x"),)),), usage=usage)
+
+    result = await run(search, model)
+
+    assert result.cost_usd == 3.0
+    assert "fake-fallback" in caplog.text
 
 
 async def test_an_answer_cut_off_at_max_tokens_is_an_error(search):

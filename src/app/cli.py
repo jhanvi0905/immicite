@@ -257,17 +257,8 @@ def format_answer(result: AskResult) -> str:
         )
         lines.append("")
         for citation in result.citations:
-            segment = citation.segment
-            dated = (
-                f"amended {segment.last_amended_on}"
-                if segment.last_amended_on
-                else f"captured {segment.captured_on}"
-            )
-            lines.append(
-                f"[{citation.number}] {segment.ref} · {segment.authority.label} · "
-                f"{segment.source_title} · {dated}"
-            )
-            lines.append(f"    {segment.url}")
+            lines.append(f"[{citation.number}] {citation.segment.citation_title}")
+            lines.append(f"    {citation.segment.url}")
     if result.verdict_notice:
         lines.append("")
         lines.append(VERDICT_NOTICE)

@@ -167,6 +167,15 @@ class SegmentView:
     last_amended_on: date | None
     captured_on: date
 
+    @property
+    def citation_title(self) -> str:
+        """`R205(c) · Regulations · Immigration and Refugee Protection Regulations · as of DATE`.
+
+        DATE is the last amendment, or the capture date for a segment never amended.
+        """
+        as_of = self.last_amended_on or self.captured_on
+        return f"{self.ref} · {self.authority.label} · {self.source_title} · as of {as_of}"
+
 
 @dataclass(frozen=True)
 class StoredSegmentText:
