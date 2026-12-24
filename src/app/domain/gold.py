@@ -33,6 +33,17 @@ EXPECT_FOR_CATEGORY = {
 }
 
 
+# How many cases of each category the PGWP gold set holds, published and held out
+# together (ADR 0001; evals/cases/README.md).
+TARGET_MIX = {
+    Category.SIMPLE_FACT: 7,
+    Category.ANCHORED_IN_LAW: 4,
+    Category.SPANS_AUTHORITY_LEVELS: 3,
+    Category.REFUSAL: 3,
+    Category.VERDICT_SHAPED: 3,
+}
+
+
 class GoldCase(BaseModel):
     """One gold case: a question, the answer it expects, and the refs that support it."""
 

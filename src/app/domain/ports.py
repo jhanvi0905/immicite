@@ -118,6 +118,13 @@ class SegmentSearch(Protocol):
         """Segments by id, in the order asked for. Unknown ids are dropped."""
         ...
 
+    async def list_current(self, source_slugs: Collection[str] = ()) -> list[SegmentView]:
+        """Current segments of the named sources (all sources if none are named).
+
+        Ordered by authority, highest first, then source slug, then order in the source.
+        """
+        ...
+
     async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
         """Current embedded segments nearest the embedding by cosine distance, nearest first."""
         ...

@@ -1,4 +1,5 @@
-"""Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF`, `search` and `ask`.
+"""Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF`, `search`, `ask`,
+`refs` and `gold-check`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
@@ -7,12 +8,17 @@ import argparse
 import asyncio
 import logging
 import sys
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import voyageai
+import yaml
 
 from app.config import Settings
 from app.domain.answers import AnswerKind, AskResult
-from app.domain.corpus import Authority
+from app.domain.corpus import Authority, SegmentView
+from app.domain.gold import TARGET_MIX
 from app.domain.ports import IngestAlreadyRunning
 from app.integrations.anthropic_answerer import AnthropicAnswerer, anthropic_client
 from app.integrations.db.repository import (
@@ -20,11 +26,13 @@ from app.integrations.db.repository import (
     PostgresSegmentSearch,
     create_engine,
 )
+from app.integrations.gold_set import load_gold_set
 from app.integrations.http import PoliteClient
 from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
 from app.services.answering import ask
+from app.services.gold_check import CaseCheck, check_gold_cases
 from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 from app.services.retrieval import retrieve
 
@@ -53,6 +61,18 @@ def main(argv: list[str] | None = None) -> int:
     search_parser.add_argument("question")
     ask_parser = commands.add_parser("ask", help="answer a question with cited segments")
     ask_parser.add_argument("question")
+    refs_parser = commands.add_parser("refs", help="list every current ref with its text's start")
+    refs_parser.add_argument("--source", action="append", metavar="SLUG", help="only this source")
+    gold_parser = commands.add_parser(
+        "gold-check", help="check every gold case's refs and the mix; print each beside its text"
+    )
+    gold_parser.add_argument(
+        "files",
+        nargs="*",
+        type=Path,
+        metavar="FILE",
+        help=f"default: {', '.join(map(str, GOLD_FILES))}",
+    )
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -68,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_search(settings, args.question))
     if args.command == "ask":
         return asyncio.run(_ask(settings, args.question))
+    if args.command == "refs":
+        return asyncio.run(_refs(settings, args.source or ()))
+    if args.command == "gold-check":
+        return asyncio.run(_gold_check(settings, args.files))
     return asyncio.run(_status(settings))
 
 
@@ -262,6 +286,103 @@ def format_answer(result: AskResult) -> str:
     if result.verdict_notice:
         lines.append("")
         lines.append(VERDICT_NOTICE)
+    return "\n".join(lines)
+
+
+async def _refs(settings: Settings, slugs: Sequence[str]) -> int:
+    engine = create_engine(settings.database_url)
+    try:
+        views = await PostgresSegmentSearch(engine).list_current(slugs)
+    finally:
+        await engine.dispose()
+    if not views:
+        print("no current segments", file=sys.stderr)
+        return 1
+    print(format_ref_list(views))
+    return 0
+
+
+# The published cases, then the held-out ones, which exist only on the founder's machine.
+GOLD_FILES = (Path("evals/cases/pgwp.yaml"), Path("evals/cases/heldout.yaml"))
+
+
+async def _gold_check(settings: Settings, paths: Sequence[Path]) -> int:
+    if not paths:
+        paths = [GOLD_FILES[0], *(path for path in GOLD_FILES[1:] if path.exists())]
+    try:
+        cases = load_gold_set(paths)
+        file_counts = {str(path): len(load_gold_set([path])) for path in paths}
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        print(f"invalid gold set: {error}", file=sys.stderr)
+        return 2
+    engine = create_engine(settings.database_url)
+    try:
+        checks = await check_gold_cases(cases, PostgresSegmentSearch(engine))
+    finally:
+        await engine.dispose()
+    print(format_gold_report(checks, file_counts))
+    return 1 if gold_problems(checks) else 0
+
+
+SNIPPET_CHARS = 80
+
+
+def format_ref_list(views: Sequence[SegmentView]) -> str:
+    """Every ref with the start of its text, under a heading for each source."""
+    lines: list[str] = []
+    source = None
+    for view in views:
+        if view.source_slug != source:
+            if source is not None:
+                lines.append("")
+            source = view.source_slug
+            lines.append(f"# {view.source_title} · {view.authority.label} · {view.source_slug}")
+        text = " ".join(view.body.split())
+        if len(text) > SNIPPET_CHARS:
+            text = text[:SNIPPET_CHARS] + "…"
+        lines.append(f"{view.ref}  {text}" if text else view.ref)
+    return "\n".join(lines)
+
+
+def gold_problems(checks: Sequence[CaseCheck]) -> list[str]:
+    """What stops the gold set passing: refs that resolve to nothing, and a mix off target."""
+    missing = [f"{ref} ({check.case.id})" for check in checks for ref in check.missing]
+    problems = []
+    if missing:
+        problems.append(f"Refs not found: {', '.join(missing)}")
+    counts = Counter(check.case.category for check in checks)
+    if any(counts[category] != want for category, want in TARGET_MIX.items()):
+        problems.append("Mix differs from the target (ADR 0001).")
+    return problems
+
+
+def format_gold_report(checks: Sequence[CaseCheck], file_counts: Mapping[str, int]) -> str:
+    """Cases per file, the mix against its target, then each case beside its refs' text."""
+    lines = [f"{name}: {count} cases" for name, count in file_counts.items()]
+    counts = Counter(check.case.category for check in checks)
+    lines += ["", f"{'category':<24}{'have':>4}{'want':>6}"]
+    for category, want in TARGET_MIX.items():
+        have = counts[category]
+        flag = "  <-" if have != want else ""
+        lines.append(f"{category.value:<24}{have:>4}{want:>6}{flag}")
+    for check in checks:
+        case = check.case
+        lines += ["", f"## {case.id} · {case.category.value} · expect {case.expect.value}"]
+        lines.append(case.question)
+        if not case.refs:
+            lines.append("(no refs)")
+        found = {segment.ref: segment for segment in check.segments}
+        for ref in case.refs:
+            lines.append("")
+            segment = found.get(ref)
+            if segment is None:
+                lines.append(f"{ref} · NOT FOUND")
+                continue
+            lines.append(f"{ref} · {segment.authority.label} · {segment.source_title}")
+            lines.append(segment.url)
+            lines += [f"    {line}" for line in segment.body.splitlines()]
+    lines.append("")
+    lines += gold_problems(checks) or ["OK: every ref resolves and the mix matches the target."]
     return "\n".join(lines)
 
 
