@@ -1,9 +1,7 @@
 # Gold set
 
 Questions real people asked, each with the refs that should be retrieved to answer it. The
-founder chooses every question and approves every ref. An agent may propose refs from the
-corpus text alone, without seeing retrieval output, quoting the text each ref rests on; the
-founder checks them on the `immicite gold-check` review sheet.
+founder chooses every question and approves every ref.
 
 ## Where questions come from
 - Real questions people asked, from forums such as r/pgwp or the IRCC Help Centre,
