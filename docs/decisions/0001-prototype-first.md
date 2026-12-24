@@ -1,5 +1,5 @@
 # 0001 · v0.1 is a small, measured, cited RAG over PGWP; everything else waits for a trigger
-Status: accepted, not yet built (supersedes the earlier ADRs 0001–0019, kept in git history)
+Status: accepted, not yet built (supersedes the earlier ADRs 0001–0019, kept in git history; retrieval amended by 0003)
 
 ## Context
 Ingestion works: IRPA and IRPR are parsed down to subclause, a starter set of Canada.ca pages

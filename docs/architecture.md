@@ -115,8 +115,9 @@ and public policies at their own authority level.
 3. Rewrite the question into search terms.
 4. Run hybrid search over current segments: top 50 by vector (with iterative scans when
    filtered) and top 50 by full-text, fused with reciprocal rank fusion.
-5. Rerank the top 40 and keep 8. Reserve up to 2 of the 8 for Act and Regulations
-   segments when any are in the top 40, so conflicts with the law stay visible.
+5. Rerank every fused candidate with a cross-encoder and keep 8; on failure, keep the
+   fused order and record it (ADR 0003). Reserving up to 2 of the 8 for Act and
+   Regulations segments, so conflicts with the law stay visible, waits for conflict cases.
 6. When the question turns on a row of an official list, look the row up exactly and add
    it to the evidence (ADR 0014). Code runs the lookup; the model does not.
 7. Generate structured output from that evidence only.
