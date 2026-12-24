@@ -108,11 +108,23 @@ def percentile(values: Sequence[float], p: float) -> float:
 
 @dataclass(frozen=True)
 class CaseResult:
-    """How one gold case scored: the refs retrieved for its question, and whether they hit."""
+    """How one gold case scored: the refs retrieved for its question, and whether they hit.
+
+    The full eval also records the answer: its kind, how many of its citations the judge
+    found supported, its uncited parts, whether it behaved as the case expects, and its cost
+    and latency. A retrieval-only result leaves these at their defaults (`kind` None).
+    """
 
     case: GoldCase
     retrieved_refs: tuple[str, ...]
     hit: bool
+    kind: str | None = None
+    citations: int = 0
+    supported: int = 0
+    uncited_parts: int = 0
+    behaviour_ok: bool | None = None
+    cost_usd: float = 0.0
+    latency_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -139,3 +151,50 @@ class EvalRun:
     def hit_rate(self) -> float:
         """The share of scored cases whose every expected ref was retrieved; 0.0 if none."""
         return self.hits / len(self.scored) if self.scored else 0.0
+
+    @property
+    def answered(self) -> tuple[CaseResult, ...]:
+        """The results of the full eval: cases that were asked, not only retrieved for."""
+        return tuple(result for result in self.results if result.kind is not None)
+
+    @property
+    def citations(self) -> int:
+        """How many citations the judge graded, across every answer."""
+        return sum(result.citations for result in self.results)
+
+    @property
+    def supported(self) -> int:
+        """How many graded citations the judge found supported their claim."""
+        return sum(result.supported for result in self.results)
+
+    @property
+    def citation_support(self) -> float:
+        """Supported citations over all citations graded; 0.0 if none."""
+        return self.supported / self.citations if self.citations else 0.0
+
+    @property
+    def behaviour_rate(self) -> float:
+        """The share of answered cases that behaved as expected; 0.0 if none were answered."""
+        answered = self.answered
+        return sum(bool(r.behaviour_ok) for r in answered) / len(answered) if answered else 0.0
+
+    @property
+    def uncited_parts_total(self) -> int:
+        """Uncited parts long enough to be claims, across every answer."""
+        return sum(result.uncited_parts for result in self.results)
+
+    @property
+    def latency_p50_ms(self) -> float:
+        """The median answer latency; 0.0 if nothing was answered."""
+        return percentile([result.latency_ms for result in self.answered], 0.5)
+
+    @property
+    def latency_p95_ms(self) -> float:
+        """The 95th percentile answer latency; 0.0 if nothing was answered."""
+        return percentile([result.latency_ms for result in self.answered], 0.95)
+
+    @property
+    def cost_per_answer_usd(self) -> float:
+        """The mean cost of an answer, refusals and errors included; 0.0 if none."""
+        answered = self.answered
+        return sum(r.cost_usd for r in answered) / len(answered) if answered else 0.0

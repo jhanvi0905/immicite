@@ -18,8 +18,9 @@ from app.domain.corpus import SegmentView
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 4096
-# This is the only retry layer: the client is built with the SDK's retries off (`anthropic_client`),
-# because the SDK would also retry a spend-cap 429, which can never succeed.
+# This is the only retry layer (`send_with_retries`, which the judge shares): the client is
+# built with the SDK's retries off (`anthropic_client`), because the SDK would also retry a
+# spend-cap 429, which can never succeed.
 MAX_ATTEMPTS = 3
 FIRST_WAIT_SECONDS = 1.0
 MAX_WAIT_SECONDS = 30.0
@@ -71,18 +72,9 @@ class AnthropicAnswerer:
 
     async def answer(self, question: str, segments: Sequence[SegmentView]) -> ModelAnswer:
         request = self._request(question, segments)
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            try:
-                response = await self._client.beta.messages.create(**request)
-                break
-            except anthropic.APIError as exc:
-                wait = _retry_wait(exc, attempt)
-                if wait is None or attempt == MAX_ATTEMPTS:
-                    raise AnthropicFailure(_describe(exc)) from exc
-                log.warning(
-                    "Anthropic attempt %d failed (%s); retrying in %.1fs", attempt, exc, wait
-                )
-                await self._sleep(wait)
+        response = await send_with_retries(
+            lambda: self._client.beta.messages.create(**request), self._sleep
+        )
         return ModelAnswer(
             parts=tuple(_part(block) for block in response.content if block.type == "text"),
             usage=Usage(
@@ -121,6 +113,26 @@ class AnthropicAnswerer:
             "betas": [FALLBACK_BETA],
             "fallbacks": "default",
         }
+
+
+async def send_with_retries[T](
+    send: Callable[[], Awaitable[T]], sleep: Callable[[float], Awaitable[None]]
+) -> T:
+    """Send a request, retrying only what retrying can fix (issue #39 policy).
+
+    Raises AnthropicFailure, naming the cause, when retrying cannot help or attempts run out.
+    The answerer and the judge both send through this, so they share one retry layer.
+    """
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return await send()
+        except anthropic.APIError as exc:
+            wait = _retry_wait(exc, attempt)
+            if wait is None or attempt == MAX_ATTEMPTS:
+                raise AnthropicFailure(_describe(exc)) from exc
+            log.warning("Anthropic attempt %d failed (%s); retrying in %.1fs", attempt, exc, wait)
+            await sleep(wait)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 def _part(block: Any) -> ModelPart:
