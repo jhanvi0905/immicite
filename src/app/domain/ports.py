@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import ParsedDocument, SegmentView, Source, SourceStatus
 
 
 class IngestAlreadyRunning(Exception):
@@ -92,3 +92,13 @@ class CorpusRepository(Protocol):
         ...
 
     async def status(self) -> list[SourceStatus]: ...
+
+
+class SegmentSearch(Protocol):
+    async def get_current(self, ref: str) -> SegmentView | None:
+        """The current segment with this ref, or None if there is none."""
+        ...
+
+    async def get_many(self, ids: Sequence[UUID]) -> list[SegmentView]:
+        """Segments by id, in the order asked for. Unknown ids are dropped."""
+        ...

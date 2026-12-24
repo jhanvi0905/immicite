@@ -1,4 +1,4 @@
-"""Command-line entry point for jobs: `immicite ingest`, `immicite embed`, `immicite status`.
+"""Command-line entry point: `immicite ingest`, `embed`, `status` and `show REF`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
@@ -13,7 +13,11 @@ import voyageai
 from app.config import Settings
 from app.domain.corpus import Authority
 from app.domain.ports import IngestAlreadyRunning
-from app.integrations.db.repository import PostgresCorpusRepository, create_engine
+from app.integrations.db.repository import (
+    PostgresCorpusRepository,
+    PostgresSegmentSearch,
+    create_engine,
+)
 from app.integrations.http import PoliteClient
 from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
@@ -36,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
 
     commands.add_parser("embed", help="embed current segments that have no embedding")
     commands.add_parser("status", help="show what the corpus holds")
+    show_parser = commands.add_parser("show", help="print the current segment with a ref")
+    show_parser.add_argument("ref", metavar="REF")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -45,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_ingest(settings, args.authority, args.source, args.dry_run))
     if args.command == "embed":
         return asyncio.run(_embed(settings))
+    if args.command == "show":
+        return asyncio.run(_show(settings, args.ref))
     return asyncio.run(_status(settings))
 
 
@@ -123,6 +131,28 @@ async def _status(settings: Settings) -> int:
         )
     if len(live) < len(rows):
         print(f"({len(rows) - len(live)} retired sources not shown)")
+    return 0
+
+
+async def _show(settings: Settings, ref: str) -> int:
+    engine = create_engine(settings.database_url)
+    try:
+        view = await PostgresSegmentSearch(engine).get_current(ref)
+    finally:
+        await engine.dispose()
+    if view is None:
+        print(f"no current segment {ref}", file=sys.stderr)
+        return 1
+    print(view.ref)
+    print(view.source_title)
+    print(f"authority: {view.authority}")
+    print(f"amended:   {view.last_amended_on or 'unknown'}")
+    print(f"captured:  {view.captured_on}")
+    print(view.url)
+    print()
+    print(view.context)
+    print()
+    print(view.body)
     return 0
 
 

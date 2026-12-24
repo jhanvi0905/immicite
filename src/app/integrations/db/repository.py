@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import Authority, ParsedDocument, SegmentView, Source, SourceStatus
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -336,3 +336,57 @@ class PostgresCorpusRepository:
                 )
             )
             return [SourceStatus(*row) for row in rows]
+
+
+# A segment with its source, for SegmentView. Callers add the WHERE clause.
+_SEGMENT_VIEW_SQL = """
+    SELECT seg.id, seg.ref, src.slug, src.title, src.authority, seg.url, seg.heading_path,
+           seg.context, seg.body, seg.last_amended_on,
+           (ver.captured_at AT TIME ZONE 'UTC')::date
+    FROM segments seg
+    JOIN source_versions ver ON ver.id = seg.version_id
+    JOIN sources src ON src.id = ver.source_id
+"""
+
+
+def _segment_view(row) -> SegmentView:
+    id_, ref, slug, title, authority, url, heading_path, context, body, amended, captured = row
+    return SegmentView(
+        id=id_,
+        ref=ref,
+        source_slug=slug,
+        source_title=title,
+        authority=Authority(authority),
+        url=url,
+        heading_path=tuple(heading_path),
+        context=context,
+        body=body,
+        last_amended_on=amended,
+        captured_on=captured,
+    )
+
+
+class PostgresSegmentSearch:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def get_current(self, ref: str) -> SegmentView | None:
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(_SEGMENT_VIEW_SQL + " WHERE seg.is_current AND seg.ref = :ref"),
+                    {"ref": ref},
+                )
+            ).first()
+        return None if row is None else _segment_view(row)
+
+    async def get_many(self, ids: Sequence[UUID]) -> list[SegmentView]:
+        if not ids:
+            return []
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(_SEGMENT_VIEW_SQL + " WHERE seg.id = ANY(CAST(:ids AS uuid[]))"),
+                {"ids": list(ids)},
+            )
+            by_id = {view.id: view for view in map(_segment_view, rows)}
+        return [by_id[id_] for id_ in ids if id_ in by_id]

@@ -4,10 +4,10 @@ import hashlib
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import ParsedDocument, SegmentView, Source, SourceStatus
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -61,6 +61,9 @@ class _Segment:
     text_hash: str
     embedding: list[float] | None
     truncated: bool = False
+    heading_path: tuple[str, ...] = ()
+    url: str = ""
+    last_amended_on: date | None = None
 
 
 @dataclass
@@ -68,6 +71,7 @@ class _Version:
     id: UUID
     content_hash: str
     segments: list[_Segment]
+    captured_on: date
 
 
 @dataclass
@@ -144,9 +148,20 @@ class InMemoryCorpusRepository:
             if embedding is None and old is not None and old.text_hash == hash_:
                 embedding, was_truncated = old.embedding, old.truncated
             segments.append(
-                _Segment(uuid4(), parsed.ref, context, parsed.body, hash_, embedding, was_truncated)
+                _Segment(
+                    uuid4(),
+                    parsed.ref,
+                    context,
+                    parsed.body,
+                    hash_,
+                    embedding,
+                    was_truncated,
+                    parsed.heading_path,
+                    parsed.url,
+                    parsed.last_amended_on,
+                )
             )
-        version = _Version(uuid4(), content_hash, segments)
+        version = _Version(uuid4(), content_hash, segments, captured_at.astimezone(UTC).date())
         row = self.rows[source_id]
         row.versions.append(version)
         row.retired = False
@@ -194,3 +209,42 @@ class InMemoryCorpusRepository:
         """The segments of the source's latest version, unless the source is retired."""
         row = self.rows[source_id]
         return row.versions[-1].segments if row.versions and not row.retired else []
+
+
+class InMemorySegmentSearch:
+    """Reads segments back from an InMemoryCorpusRepository."""
+
+    def __init__(self, repository: InMemoryCorpusRepository) -> None:
+        self._repository = repository
+
+    async def get_current(self, ref: str) -> SegmentView | None:
+        for row in self._repository.rows.values():
+            for segment in self._repository.current(row.id):
+                if segment.ref == ref:
+                    return self._view(row, row.versions[-1], segment)
+        return None
+
+    async def get_many(self, ids: Sequence[UUID]) -> list[SegmentView]:
+        by_id = {
+            segment.id: self._view(row, version, segment)
+            for row in self._repository.rows.values()
+            for version in row.versions
+            for segment in version.segments
+        }
+        return [by_id[id_] for id_ in ids if id_ in by_id]
+
+    @staticmethod
+    def _view(row: _SourceRow, version: _Version, segment: _Segment) -> SegmentView:
+        return SegmentView(
+            id=segment.id,
+            ref=segment.ref,
+            source_slug=row.source.slug,
+            source_title=row.source.title,
+            authority=row.source.authority,
+            url=segment.url,
+            heading_path=segment.heading_path,
+            context=segment.context,
+            body=segment.body,
+            last_amended_on=segment.last_amended_on,
+            captured_on=version.captured_on,
+        )
