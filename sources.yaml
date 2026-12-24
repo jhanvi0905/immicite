@@ -101,6 +101,13 @@ sources:
     url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/get-documents.html
     licence: Canada.ca terms and conditions (non-commercial reproduction)
 
+  - title: "Post-graduation work permit: How to apply"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/apply.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
   - title: "Express Entry: Canadian Experience Class eligibility"
     authority: public_guidance
     kind: web_page
