@@ -1,8 +1,18 @@
 # Gold set
 
-Questions written by hand, each with the refs that should be retrieved to answer it. The
-cases are written by the founder and checked against the official source, never by a model
-or coding agent (see `CONTRIBUTING.md`). This file describes the format only.
+Questions real people asked, each with the refs that should be retrieved to answer it. The
+founder chooses every question and approves every ref. An agent may propose refs from the
+corpus text alone, without seeing retrieval output, quoting the text each ref rests on; the
+founder checks them on the `immicite gold-check` review sheet.
+
+## Where questions come from
+- Real questions people asked, from forums such as r/pgwp or the IRCC Help Centre,
+  edited only to remove identifying details. Keep the asker's wording, mistaken terms and
+  irrelevant details: messy questions are what the engine will face, and tidy ones inflate
+  the score.
+- A question may be drafted, by the founder or an agent, only where a category needs what
+  real questions lack, such as an `anchored_in_law` case that names an exact provision.
+- A question is fixed before any retrieval output for it is seen.
 
 ## Files
 - `*.yaml` in this folder are the published cases.
