@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
+from app.domain.answers import ModelAnswer, ModelPart, Usage
 from app.domain.corpus import (
     ParsedDocument,
     SegmentView,
@@ -97,6 +98,29 @@ class FakeEmbedder:
     def vector(text: str) -> list[float]:
         digest = hashlib.sha256(text.encode()).digest()
         return [digest[i % len(digest)] / 255 for i in range(EMBEDDING_DIMENSIONS)]
+
+
+class FakeAnswerModel:
+    """Returns the parts set by the test, or raises `raises`, and records the segments sent."""
+
+    def __init__(
+        self,
+        parts: Sequence[ModelPart] = (),
+        raises: Exception | None = None,
+        stop_reason: str = "end_turn",
+        usage: Usage | None = None,
+    ) -> None:
+        self.parts = tuple(parts)
+        self.raises = raises
+        self.stop_reason = stop_reason
+        self.usage = usage or Usage("fake-model", 1000, 100)
+        self.received: list[SegmentView] = []
+
+    async def answer(self, question: str, segments: Sequence[SegmentView]) -> ModelAnswer:
+        self.received = list(segments)
+        if self.raises is not None:
+            raise self.raises
+        return ModelAnswer(self.parts, self.usage, self.stop_reason)
 
 
 @dataclass

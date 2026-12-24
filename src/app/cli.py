@@ -1,4 +1,4 @@
-"""Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF` and `search`.
+"""Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF`, `search` and `ask`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
@@ -11,8 +11,10 @@ import sys
 import voyageai
 
 from app.config import Settings
+from app.domain.answers import AnswerKind, AskResult
 from app.domain.corpus import Authority
 from app.domain.ports import IngestAlreadyRunning
+from app.integrations.anthropic_answerer import AnthropicAnswerer, anthropic_client
 from app.integrations.db.repository import (
     PostgresCorpusRepository,
     PostgresSegmentSearch,
@@ -22,6 +24,7 @@ from app.integrations.http import PoliteClient
 from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
+from app.services.answering import ask
 from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 from app.services.retrieval import retrieve
 
@@ -48,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     show_parser.add_argument("ref", metavar="REF")
     search_parser = commands.add_parser("search", help="list the segments retrieved for a question")
     search_parser.add_argument("question")
+    ask_parser = commands.add_parser("ask", help="answer a question with cited segments")
+    ask_parser.add_argument("question")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -61,6 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_show(settings, args.ref))
     if args.command == "search":
         return asyncio.run(_search(settings, args.question))
+    if args.command == "ask":
+        return asyncio.run(_ask(settings, args.question))
     return asyncio.run(_status(settings))
 
 
@@ -194,6 +201,77 @@ async def _search(settings: Settings, question: str) -> int:
         print("no segments found", file=sys.stderr)
         return 1
     return 0
+
+
+MAX_QUESTION_CHARS = 2000
+VERDICT_NOTICE = (
+    "Notice: immicite does not say whether a particular person qualifies. "
+    "It states the rules that apply; a licensed practitioner applies them to a case."
+)
+
+
+async def _ask(settings: Settings, question: str) -> int:
+    question = question.strip()
+    if not question:
+        print("the question is empty", file=sys.stderr)
+        return 2
+    if len(question) > MAX_QUESTION_CHARS:
+        print(f"the question is over {MAX_QUESTION_CHARS:,} characters", file=sys.stderr)
+        return 2
+    embedder = _voyage_embedder(settings)
+    if embedder is None:
+        return 2
+    model = AnthropicAnswerer(anthropic_client(settings.anthropic_api_key), settings.answer_model)
+    engine = create_engine(settings.database_url)
+    try:
+        result = await ask(
+            question,
+            search=PostgresSegmentSearch(engine),
+            embedder=embedder,
+            model=model,
+            prices=settings.model_prices,
+        )
+    finally:
+        await engine.dispose()
+    print(format_answer(result))
+    return 1 if result.kind is AnswerKind.ERROR else 0
+
+
+def format_answer(result: AskResult) -> str:
+    """The answer with [n] markers, then the numbered citations, then any notice."""
+    lines: list[str] = []
+    if result.kind is AnswerKind.ERROR:
+        lines.append(f"error: {result.error}")
+    elif result.kind is AnswerKind.REFUSAL:
+        lines.append("Refused: the retrieved segments do not support an answer.")
+        said = "".join(part.text for part in result.parts).strip()
+        if said:
+            lines.append(said)
+        lines.append(f"Searched: {', '.join(result.retrieval.refs) or 'nothing found'}")
+    else:
+        lines.append(
+            "".join(
+                part.text + "".join(f"[{n}]" for n in part.citation_numbers)
+                for part in result.parts
+            ).strip()
+        )
+        lines.append("")
+        for citation in result.citations:
+            segment = citation.segment
+            dated = (
+                f"amended {segment.last_amended_on}"
+                if segment.last_amended_on
+                else f"captured {segment.captured_on}"
+            )
+            lines.append(
+                f"[{citation.number}] {segment.ref} · {segment.authority.label} · "
+                f"{segment.source_title} · {dated}"
+            )
+            lines.append(f"    {segment.url}")
+    if result.verdict_notice:
+        lines.append("")
+        lines.append(VERDICT_NOTICE)
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

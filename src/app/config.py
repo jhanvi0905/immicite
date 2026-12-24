@@ -13,3 +13,11 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1024
     answer_model: str = "claude-sonnet-5-5"
     judge_model: str = "claude-haiku-5-5"
+    # Unset, the Anthropic SDK finds credentials itself (ANTHROPIC_API_KEY or `ant auth login`).
+    anthropic_api_key: str | None = None
+    # US dollars per million (input, output) tokens.
+    model_prices: dict[str, tuple[float, float]] = {
+        "claude-sonnet-5-5": (2.0, 10.0),
+        "claude-opus-5-5": (4.0, 20.0),
+        "claude-haiku-5-5": (0.10, 0.50),
+    }
