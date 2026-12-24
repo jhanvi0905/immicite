@@ -1,4 +1,4 @@
-.PHONY: up migrate ingest embed status search ask test check
+.PHONY: up migrate ingest embed status search ask eval test check
 
 up:
 	docker compose up -d
@@ -20,6 +20,9 @@ search:
 
 ask:
 	uv run immicite ask "$(Q)"
+
+eval:
+	uv run immicite eval $(ARGS)
 
 test:
 	uv run pytest

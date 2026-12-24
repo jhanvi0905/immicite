@@ -1,5 +1,9 @@
 """The gold set: hand-written questions and the refs that should be retrieved to answer them."""
 
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -87,3 +91,43 @@ def retrieval_hit(case: GoldCase, retrieved_refs: list[str], k: int = 5) -> bool
     """
     top = retrieved_refs[:k]
     return all(any(ref_matches(expected, ref) for ref in top) for expected in case.refs)
+
+
+def percentile(values: Sequence[float], p: float) -> float:
+    """The nearest-rank percentile: the smallest value with at least p of the values at or
+    below it. 0.0 for no values."""
+    if not values:
+        return 0.0
+    rank = max(math.ceil(p * len(values)), 1)
+    return sorted(values)[rank - 1]
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    """How one gold case scored: the refs retrieved for its question, and whether they hit."""
+
+    case: GoldCase
+    retrieved_refs: tuple[str, ...]
+    hit: bool
+
+
+@dataclass(frozen=True)
+class EvalRun:
+    """One eval run: every case's result, when it ran, the settings it ran with, and the
+    date of the corpus it ran against (None when unknown)."""
+
+    results: tuple[CaseResult, ...]
+    started_at: datetime
+    settings: Mapping[str, str]
+    corpus_as_of: date | None
+
+    @property
+    def scored(self) -> tuple[CaseResult, ...]:
+        """The results retrieval is scored on: cases with expected refs."""
+        return tuple(result for result in self.results if result.case.refs)
+
+    @property
+    def hit_rate(self) -> float:
+        """The share of scored cases whose every expected ref was retrieved; 0.0 if none."""
+        scored = self.scored
+        return sum(result.hit for result in scored) / len(scored) if scored else 0.0
