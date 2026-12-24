@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+import pytest
+
 from app.integrations.voyage import DOCUMENT_PROMPT, VoyageEmbedder
 
 
@@ -64,3 +66,8 @@ def test_a_text_too_short_to_be_over_is_not_tokenized():
     embedder = VoyageEmbedder(StubVoyageClient(), "voyage-3.5", 1024, count_tokens=fail)
 
     assert embedder.truncated(["é" * 10_000]) == [False]
+
+
+def test_an_unknown_model_is_rejected_by_name():
+    with pytest.raises(ValueError, match="voyage-unknown"):
+        VoyageEmbedder(StubVoyageClient(), "voyage-unknown", 1024)
