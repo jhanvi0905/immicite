@@ -17,9 +17,15 @@ class AnswerKind(StrEnum):
 
 @dataclass(frozen=True)
 class Usage:
+    """`model` is the model that served the answer, `requested_model` the one asked for.
+
+    They differ when the API falls back to another model inside the call.
+    """
+
     model: str
     input_tokens: int
     output_tokens: int
+    requested_model: str
 
 
 @dataclass(frozen=True)
@@ -97,10 +103,15 @@ def number_citations(
 UNCITED_MIN_CHARS = 40
 
 
-def count_uncited(parts: Sequence[ModelPart]) -> int:
-    """Parts that cite nothing and are long enough to be a claim."""
+def count_uncited(parts: Sequence[AnswerPart]) -> int:
+    """Numbered parts with no citation and long enough to be a claim.
+
+    Counted after numbering, so a part whose cites all named segments not sent counts too.
+    """
     return sum(
-        1 for part in parts if not part.cites and len(part.text.strip()) >= UNCITED_MIN_CHARS
+        1
+        for part in parts
+        if not part.citation_numbers and len(part.text.strip()) >= UNCITED_MIN_CHARS
     )
 
 
@@ -119,8 +130,12 @@ def is_verdict_shaped(question: str) -> bool:
 
 
 def cost_usd(usage: Usage, prices: Mapping[str, tuple[float, float]]) -> float:
-    """Cost from per-million-token (input, output) prices. An unpriced model costs 0.0."""
-    if usage.model not in prices:
+    """Cost from per-million-token (input, output) prices.
+
+    An unpriced served model is priced at the requested model; if neither is priced, 0.0.
+    """
+    model = usage.model if usage.model in prices else usage.requested_model
+    if model not in prices:
         return 0.0
-    input_price, output_price = prices[usage.model]
+    input_price, output_price = prices[model]
     return (usage.input_tokens * input_price + usage.output_tokens * output_price) / 1_000_000

@@ -139,7 +139,7 @@ async def test_citation_locations_map_back_to_segment_indexes():
         ModelPart("for designated work.", ((1, "B"),)),
         ModelPart(" That is all.", ()),
     )
-    assert answer.usage == Usage(MODEL, 1200, 80)
+    assert answer.usage == Usage(MODEL, 1200, 80, requested_model=MODEL)
     assert answer.stop_reason == "end_turn"
 
 
@@ -216,6 +216,28 @@ async def test_a_rate_limit_429_waits_as_long_as_retry_after_asks():
     await AnthropicAnswerer(client, MODEL, sleep=sleep).answer("q", SEGMENTS)
 
     assert sleep.waits == [7.0]
+
+
+async def test_a_retry_after_up_to_60_seconds_is_honoured_in_full():
+    sleep = Sleeps()
+    error = status_error(anthropic.RateLimitError, 429, RATE_LIMITED, {"retry-after": "45"})
+    client = StubAnthropic(error, OK)
+
+    await AnthropicAnswerer(client, MODEL, sleep=sleep).answer("q", SEGMENTS)
+
+    assert sleep.waits == [45.0]
+
+
+async def test_a_retry_after_over_60_seconds_fails_at_once_naming_the_wait():
+    sleep = Sleeps()
+    error = status_error(anthropic.RateLimitError, 429, RATE_LIMITED, {"retry-after": "120"})
+    client = StubAnthropic(error, OK)
+
+    with pytest.raises(AnthropicFailure, match="retry after 120"):
+        await AnthropicAnswerer(client, MODEL, sleep=sleep).answer("q", SEGMENTS)
+
+    assert len(client.requests) == 1
+    assert sleep.waits == []
 
 
 async def test_a_bad_request_is_not_retried():

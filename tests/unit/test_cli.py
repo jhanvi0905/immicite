@@ -62,7 +62,7 @@ def test_an_answer_prints_markers_then_citations_then_the_notice():
         "",
         (
             "[1] R205(c) · Regulations · Immigration and Refugee Protection Regulations"
-            " · amended 2026-11-30"
+            " · as of 2026-11-30"
         ),
         "    https://laws.example.test/R205",
         "",

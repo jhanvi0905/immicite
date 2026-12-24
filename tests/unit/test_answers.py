@@ -34,9 +34,17 @@ def test_questions_about_the_rules_are_not_verdict_shaped(question):
 
 
 def test_cost_uses_per_million_token_prices():
-    assert cost_usd(Usage("claude-sonnet-5-5", 1_000_000, 100_000), PRICES) == 3.0
-    assert cost_usd(Usage("claude-haiku-5-5", 2_000_000, 1_000_000), PRICES) == pytest.approx(0.7)
+    sonnet = Usage("claude-sonnet-5-5", 1_000_000, 100_000, requested_model="claude-sonnet-5-5")
+    haiku = Usage("claude-haiku-5-5", 2_000_000, 1_000_000, requested_model="claude-haiku-5-5")
+    assert cost_usd(sonnet, PRICES) == 3.0
+    assert cost_usd(haiku, PRICES) == pytest.approx(0.7)
 
 
-def test_an_unpriced_model_costs_nothing():
-    assert cost_usd(Usage("unknown-model", 1_000_000, 1_000_000), PRICES) == 0.0
+def test_an_unpriced_served_model_is_priced_at_the_requested_model():
+    usage = Usage("unknown-model", 1_000_000, 100_000, requested_model="claude-sonnet-5-5")
+    assert cost_usd(usage, PRICES) == 3.0
+
+
+def test_a_model_unpriced_both_served_and_requested_costs_nothing():
+    usage = Usage("unknown-model", 1_000_000, 1_000_000, requested_model="other-unknown")
+    assert cost_usd(usage, PRICES) == 0.0
