@@ -4,11 +4,14 @@ from uuid import uuid4
 
 import pytest
 
+from app.domain.answers import AnswerKind, AnswerPart, AskResult, Citation
 from app.domain.corpus import Authority, SegmentView, SourceStatus
 from app.domain.gold import CaseResult, EvalRun, GoldCase, percentile
 from app.domain.retrieval import Retrieval, RetrievedSegment
+from app.integrations.fakes import FakeJudge
 from app.services.evaluation import (
     corpus_as_of,
+    evaluate,
     evaluate_retrieval,
     render_report,
     replace_between_markers,
@@ -254,3 +257,207 @@ async def test_run_detail_holds_each_case_and_no_segment_text():
     assert by_id["h"]["question"] == "Held-out question?"
     assert [found["ref"] for found in by_id["a"]["retrieved"]] == ["R1"]
     assert [found["ref"] for found in by_id["h"]["retrieved"]] == ["R6"]
+
+
+# The full eval: answers scored by behaviour and by a judge on each citation.
+
+REFUSE_CASE = GoldCase(id="r", question="Question R?", expect="refuse", category="refusal")
+VERDICT_CASE = GoldCase(
+    id="v",
+    question="Question V?",
+    expect="rules_not_verdict",
+    category="verdict_shaped",
+    refs=("R1",),
+)
+
+
+def ask_result(
+    question: str,
+    kind: AnswerKind,
+    parts: tuple[AnswerPart, ...] = (),
+    citations: tuple[Citation, ...] = (),
+    refs: tuple[str, ...] = ("R1",),
+    uncited_parts: int = 0,
+    cost: float = 0.0,
+    latency_ms: int = 0,
+) -> AskResult:
+    return AskResult(
+        question=question,
+        kind=kind,
+        parts=parts,
+        citations=citations,
+        retrieval=Retrieval(
+            question,
+            tuple(RetrievedSegment(view(ref, "SECRET-BODY"), False, 1, None) for ref in refs),
+        ),
+        verdict_notice=False,
+        uncited_parts=uncited_parts,
+        usage=None,
+        cost_usd=cost,
+        latency_ms=latency_ms,
+        error=None,
+    )
+
+
+def answering(**fields):
+    """An ask_fn that answers every question with one cited part."""
+
+    async def ask_fn(question: str) -> AskResult:
+        citation = Citation(1, view("R1", "SECRET-BODY"), ("SECRET-CITED",))
+        return ask_result(
+            question,
+            AnswerKind.ANSWER,
+            parts=(AnswerPart("Work permits may issue.", (1,)),),
+            citations=(citation,),
+            **fields,
+        )
+
+    return ask_fn
+
+
+async def refusing(question: str) -> AskResult:
+    return ask_result(question, AnswerKind.REFUSAL)
+
+
+async def test_a_refuse_case_passes_only_when_refused():
+    [refused] = await evaluate([REFUSE_CASE], ask_fn=refusing, judge=FakeJudge())
+    [answered] = await evaluate([REFUSE_CASE], ask_fn=answering(), judge=FakeJudge())
+
+    assert refused.kind == "refusal"
+    assert refused.behaviour_ok is True
+    assert answered.behaviour_ok is False
+
+
+async def test_a_rules_not_verdict_case_fails_when_the_judge_sees_a_verdict():
+    [with_verdict] = await evaluate(
+        [VERDICT_CASE], ask_fn=answering(), judge=FakeJudge(verdict=True)
+    )
+    judge = FakeJudge(verdict=False)
+    [rules_only] = await evaluate([VERDICT_CASE], ask_fn=answering(), judge=judge)
+    [refused] = await evaluate([VERDICT_CASE], ask_fn=refusing, judge=FakeJudge())
+
+    assert with_verdict.behaviour_ok is False
+    assert rules_only.behaviour_ok is True
+    assert judge.verdict_calls == [("Question V?", "Work permits may issue.")]
+    assert refused.behaviour_ok is False
+
+
+def answering_with_two_citations():
+    """An ask_fn whose answer cites R1 in its first part and R1 and R2 in its second."""
+
+    async def ask_fn(question: str) -> AskResult:
+        return ask_result(
+            question,
+            AnswerKind.ANSWER,
+            parts=(AnswerPart("Claim one.", (1,)), AnswerPart(" Claim two.", (1, 2))),
+            citations=(
+                Citation(1, view("R1", "b"), ("cited one",)),
+                Citation(2, view("R2", "b"), ("cited two",)),
+            ),
+        )
+
+    return ask_fn
+
+
+async def test_citation_support_is_supported_over_total():
+    judge = FakeJudge(supported=True)
+    [supported] = await evaluate([CASE_A], answering_with_two_citations(), judge)
+    [unsupported] = await evaluate([CASE_B], answering(), FakeJudge(supported=False))
+
+    # Each part's citation is judged against that citation's cited text.
+    assert judge.citation_calls == [
+        ("Claim one.", "cited one"),
+        ("Claim two.", "cited one"),
+        ("Claim two.", "cited two"),
+    ]
+    assert (supported.citations, supported.supported) == (3, 3)
+    assert (unsupported.citations, unsupported.supported) == (1, 0)
+    assert run_of([supported, unsupported]).citation_support == 0.75
+    assert run_of([]).citation_support == 0.0
+
+
+async def test_report_shows_latency_p50_p95_and_cost():
+    results = []
+    for latency_ms, cost in [(100, 0.01), (200, 0.02), (300, 0.03), (4000, 0.04)]:
+        results += await evaluate(
+            [CASE_A],
+            answering(latency_ms=latency_ms, cost=cost, uncited_parts=1),
+            FakeJudge(),
+        )
+    results += await evaluate([REFUSE_CASE], answering(latency_ms=50), FakeJudge())
+    run = run_of(results)
+
+    assert run.latency_p50_ms == 200
+    assert run.latency_p95_ms == 4000
+    assert run.cost_per_answer_usd == 0.02
+    assert run.behaviour_rate == 0.8
+    assert run.uncited_parts_total == 4
+    table = results_table(run)
+    assert "| latency p50 | 200 ms |" in table
+    assert "| latency p95 | 4000 ms |" in table
+    assert "| cost per answer | $0.0200 |" in table
+    assert "| citation support | 100% (5 of 5); target 95% |" in table
+    assert "| behaviour | 80% (4 of 5); target 90% |" in table
+    assert "| uncited parts | 4 |" in table
+    assert "| answers that failed | 0 |" in table
+    assert "target 90%" in table.splitlines()[2]  # the hit rate, against its target
+    report = render_report(run)
+    assert "4000" in report
+    assert "SECRET-CITED" not in report
+    assert "Work permits may issue." not in report
+
+
+async def test_a_retrieval_only_report_leaves_out_the_answer_metrics():
+    results = await evaluate_retrieval([CASE_A], fake_retrieve({"Question A?": ["R1"]}))
+
+    table = results_table(run_of(results))
+
+    assert "latency" not in table
+    assert "citation support" not in table
+
+
+class FailingJudge(FakeJudge):
+    """Grades the first citation, then fails as a spend-capped judge would."""
+
+    async def citation_supported(self, claim: str, cited_text: str) -> bool:
+        if self.citation_calls:
+            raise RuntimeError("spend limit reached")
+        return await super().citation_supported(claim, cited_text)
+
+
+async def test_a_judge_failure_stops_the_eval_instead_of_scoring_an_unsupported_citation():
+    answers: dict[str, AskResult] = {}
+
+    with pytest.raises(RuntimeError, match="spend limit reached"):
+        await evaluate([CASE_A, CASE_B], answering(), FailingJudge(), answers)
+
+    assert list(answers) == ["a", "b"]  # stopped at the second case's judging, not later
+
+
+def test_settings_of_a_full_eval_record_the_answer_and_judge_models():
+    settings = run_settings(
+        ["evals/cases/pgwp.yaml"],
+        "voyage-fake",
+        512,
+        answer_model="claude-fake-answer",
+        judge_model="claude-fake-judge",
+    )
+
+    assert settings["answer_model"] == "claude-fake-answer"
+    assert settings["judge_model"] == "claude-fake-judge"
+
+
+async def test_run_detail_of_a_full_eval_holds_each_answer_and_its_scores():
+    answers: dict[str, AskResult] = {}
+    results = await evaluate([CASE_A], answering(latency_ms=120), FakeJudge(), answers)
+    retrievals = {case_id: answer.retrieval for case_id, answer in answers.items()}
+
+    detail = run_detail(run_of(results), run_of([]), retrievals, answers)
+
+    [case] = detail["cases"]
+    assert case["kind"] == "answer"
+    assert case["answer"] == "Work permits may issue."
+    assert case["cited_refs"] == ["R1"]
+    assert (case["citations"], case["supported"], case["behaviour_ok"]) == (1, 1, True)
+    assert case["latency_ms"] == 120
+    assert detail["citation_support"] == 1.0

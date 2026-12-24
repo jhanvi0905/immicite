@@ -44,7 +44,7 @@ uv run pytest
 ```
 
 ## Results
-Retrieval against the published gold set (`evals/cases/`), written by `immicite eval`.
+Scores on the published gold set (`evals/cases/`), written by `immicite eval`.
 Per-case detail is in [evals/results/latest.md](evals/results/latest.md).
 
 <!-- results:start -->

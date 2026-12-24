@@ -123,6 +123,24 @@ class FakeAnswerModel:
         return ModelAnswer(self.parts, self.usage, self.stop_reason)
 
 
+class FakeJudge:
+    """Gives the same verdicts for every call, and records the calls it was asked."""
+
+    def __init__(self, supported: bool = True, verdict: bool = False) -> None:
+        self.supported = supported
+        self.verdict = verdict
+        self.citation_calls: list[tuple[str, str]] = []
+        self.verdict_calls: list[tuple[str, str]] = []
+
+    async def citation_supported(self, claim: str, cited_text: str) -> bool:
+        self.citation_calls.append((claim, cited_text))
+        return self.supported
+
+    async def gives_verdict(self, question: str, answer_text: str) -> bool:
+        self.verdict_calls.append((question, answer_text))
+        return self.verdict
+
+
 class InMemoryTraceStore:
     """Keeps every recorded result, in order."""
 

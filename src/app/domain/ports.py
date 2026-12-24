@@ -109,6 +109,21 @@ class AnswerModel(Protocol):
         ...
 
 
+class Judge(Protocol):
+    """Grades answers for the eval, in calls separate from the cited answer.
+
+    A call that cannot be graded raises; it is never read as a "no".
+    """
+
+    async def citation_supported(self, claim: str, cited_text: str) -> bool:
+        """Whether the cited text supports the claim."""
+        ...
+
+    async def gives_verdict(self, question: str, answer_text: str) -> bool:
+        """Whether the answer says that a particular person qualifies or does not."""
+        ...
+
+
 class TraceStore(Protocol):
     async def record(self, result: AskResult) -> UUID:
         """Record an answer, whatever its kind, and return the trace's id."""

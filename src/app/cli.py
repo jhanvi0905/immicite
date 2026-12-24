@@ -23,7 +23,12 @@ from app.domain.corpus import Authority, SegmentView
 from app.domain.gold import TARGET_MIX, EvalRun
 from app.domain.ports import IngestAlreadyRunning
 from app.domain.retrieval import Retrieval
-from app.integrations.anthropic_answerer import AnthropicAnswerer, anthropic_client
+from app.integrations.anthropic_answerer import (
+    AnthropicAnswerer,
+    AnthropicFailure,
+    anthropic_client,
+)
+from app.integrations.anthropic_judge import AnthropicJudge
 from app.integrations.db.repository import (
     PostgresCorpusRepository,
     PostgresSegmentSearch,
@@ -38,6 +43,7 @@ from app.integrations.voyage import VoyageEmbedder
 from app.services.answering import ask
 from app.services.evaluation import (
     corpus_as_of,
+    evaluate,
     evaluate_retrieval,
     render_report,
     replace_between_markers,
@@ -87,7 +93,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"default: {', '.join(map(str, GOLD_FILES))}",
     )
     eval_parser = commands.add_parser(
-        "eval", help="score the gold set; write the report, the README table and the run detail"
+        "eval",
+        help=(
+            "answer the gold set and score it with the judge (calls Anthropic); write the "
+            "report, the README table and the run detail"
+        ),
     )
     eval_parser.add_argument(
         "--cases",
@@ -99,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     eval_parser.add_argument(
         "--retrieval-only",
         action="store_true",
-        help="does nothing yet: retrieval is the only mode until the full eval",
+        help="score retrieval only: no answers, no judge, no Anthropic calls",
     )
     eval_parser.add_argument(
         "--include-heldout",
@@ -126,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "gold-check":
         return asyncio.run(_gold_check(settings, args.files))
     if args.command == "eval":
-        return asyncio.run(_eval(settings, args.cases or [GOLD_FILES[0]], args.include_heldout))
+        return asyncio.run(
+            _eval(
+                settings, args.cases or [GOLD_FILES[0]], args.include_heldout, args.retrieval_only
+            )
+        )
     return asyncio.run(_status(settings))
 
 
@@ -364,7 +378,9 @@ RESULTS_DIR = Path("evals/results")
 README = Path("README.md")
 
 
-async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool) -> int:
+async def _eval(
+    settings: Settings, paths: Sequence[Path], include_heldout: bool, retrieval_only: bool
+) -> int:
     heldout_path = GOLD_FILES[1]
     try:
         published = load_gold_set(paths)
@@ -381,20 +397,53 @@ async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool
 
     started_at = datetime.now(UTC)
     retrievals: dict[str, Retrieval] = {}
+    answers: dict[str, AskResult] | None = None
     engine = create_engine(settings.database_url)
     try:
         search = PostgresSegmentSearch(engine)
+        if retrieval_only:
 
-        async def retrieve_fn(question: str) -> Retrieval:
-            return await retrieve(question, search, embedder)
+            async def retrieve_fn(question: str) -> Retrieval:
+                return await retrieve(question, search, embedder)
 
-        published_results = await evaluate_retrieval(published, retrieve_fn, retrievals)
-        heldout_results = await evaluate_retrieval(heldout, retrieve_fn, retrievals)
+            published_results = await evaluate_retrieval(published, retrieve_fn, retrievals)
+            heldout_results = await evaluate_retrieval(heldout, retrieve_fn, retrievals)
+        else:
+            client = anthropic_client(settings.anthropic_api_key)
+            model = AnthropicAnswerer(client, settings.answer_model)
+            judge = AnthropicJudge(client, settings.judge_model)
+            traces = PostgresTraceStore(engine)
+            answers = {}
+
+            async def ask_fn(question: str) -> AskResult:
+                return await ask(
+                    question,
+                    search=search,
+                    embedder=embedder,
+                    model=model,
+                    prices=settings.model_prices,
+                    traces=traces,
+                )
+
+            try:
+                published_results = await evaluate(published, ask_fn, judge, answers)
+                heldout_results = await evaluate(heldout, ask_fn, judge, answers)
+            except AnthropicFailure as error:
+                # Nothing is written: a run the judge could not finish has no scores.
+                print(f"eval stopped after {len(answers)} answers: {error}", file=sys.stderr)
+                return 1
+            retrievals = {case_id: answer.retrieval for case_id, answer in answers.items()}
         statuses = await PostgresCorpusRepository(engine).status()
     finally:
         await engine.dispose()
 
-    recorded_settings = run_settings(paths, settings.embedding_model, settings.embedding_dimensions)
+    recorded_settings = run_settings(
+        paths,
+        settings.embedding_model,
+        settings.embedding_dimensions,
+        answer_model=None if retrieval_only else settings.answer_model,
+        judge_model=None if retrieval_only else settings.judge_model,
+    )
     corpus_date = corpus_as_of(statuses)
     run = EvalRun(
         results=tuple(published_results),
@@ -421,7 +470,7 @@ async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool
     runs_dir.mkdir(exist_ok=True)
     detail_path = runs_dir / f"{started_at:%Y%m%dT%H%M%SZ}.json"
     detail_path.write_text(
-        json.dumps(run_detail(run, heldout_run, retrievals), indent=2, default=str) + "\n"
+        json.dumps(run_detail(run, heldout_run, retrievals, answers), indent=2, default=str) + "\n"
     )
 
     print(results_table(run))
