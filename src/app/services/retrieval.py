@@ -14,10 +14,10 @@ async def retrieve(
     search: SegmentSearch,
     embedder: Embedder,
     *,
-    k: int = 8,
+    keep: int = 8,
     per_list: int = 30,
 ) -> Retrieval:
-    """Up to k segments: routed ones first, then the fused search results, without duplicates.
+    """Up to `keep` segments: routed ones first, then the fused search results, without duplicates.
 
     A named ref with no current segment is skipped, so retrieval falls back to search.
     """
@@ -29,7 +29,7 @@ async def retrieve(
 
     routed_ids = {view.id for view in routed}
     fused = [id_ for id_ in reciprocal_rank_fusion([by_vector, by_text]) if id_ not in routed_ids]
-    views = routed + await search.get_many(fused[: max(k - len(routed), 0)])
+    views = routed + await search.get_many(fused[: max(keep - len(routed), 0)])
     return Retrieval(
         question=question,
         segments=tuple(
@@ -39,6 +39,6 @@ async def retrieve(
                 vector_rank=vector_rank.get(view.id),
                 text_rank=text_rank.get(view.id),
             )
-            for view in views[:k]
+            for view in views[:keep]
         ),
     )

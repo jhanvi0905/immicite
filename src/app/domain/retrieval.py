@@ -7,9 +7,10 @@ from uuid import UUID
 
 from app.domain.corpus import SegmentView
 
-# A section number and its nested labels: 205(c)(ii), 2(1)(b)(i.1), 117.1(2).
+# A section number and its nested labels: 205(c)(ii), 2(1)(b)(i.1), 117.1(2). Labels are
+# read in either case and lowercased to the house form.
 _NUMBER = r"\d+(?:\.\d+)?"
-_LABELS = r"(?:\((?:\d+|[a-z]+)(?:\.\d+)?\))*"
+_LABELS = r"(?:\((?:\d+|[a-zA-Z]+)(?:\.\d+)?\))*"
 _PROVISION = rf"({_NUMBER}{_LABELS})"
 _PREFIXES = {"IRPA": "A", "IRPR": "R"}
 _KIND = r"(?:s\.|ss\.|section|subsection|para\.|paragraph)"
@@ -26,11 +27,11 @@ def find_refs(question: str) -> list[str]:
     """Refs named in the question, in the house form, in order of appearance, once each."""
     found: list[tuple[int, str]] = []
     for match in _HOUSE.finditer(question):
-        found.append((match.start(), match[1] + match[2]))
+        found.append((match.start(), match[1] + match[2].lower()))
     for match in _LAW_FIRST.finditer(question):
-        found.append((match.start(), _PREFIXES[match[1].upper()] + match[2]))
+        found.append((match.start(), _PREFIXES[match[1].upper()] + match[2].lower()))
     for match in _LAW_LAST.finditer(question):
-        found.append((match.start(), _PREFIXES[match[2].upper()] + match[1]))
+        found.append((match.start(), _PREFIXES[match[2].upper()] + match[1].lower()))
     return list(dict.fromkeys(ref for _, ref in sorted(found)))
 
 

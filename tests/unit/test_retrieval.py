@@ -71,7 +71,7 @@ async def test_a_stopword_question_still_returns_vector_results(search_with_corp
 
 
 async def test_retrieval_keeps_at_most_k(search_with_corpus):
-    r = await retrieve("work permit", search_with_corpus, FakeEmbedder(), k=3)
+    r = await retrieve("work permit", search_with_corpus, FakeEmbedder(), keep=3)
 
     assert len(r.segments) == 3
 
