@@ -1,4 +1,4 @@
-"""Command-line entry point for jobs: `immicite ingest`, `immicite status`.
+"""Command-line entry point for jobs: `immicite ingest`, `immicite embed`, `immicite status`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
@@ -8,6 +8,8 @@ import asyncio
 import logging
 import sys
 
+import voyageai
+
 from app.config import Settings
 from app.domain.corpus import Authority
 from app.domain.ports import IngestAlreadyRunning
@@ -15,7 +17,8 @@ from app.integrations.db.repository import PostgresCorpusRepository, create_engi
 from app.integrations.http import PoliteClient
 from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
-from app.services.ingest import Outcome, ingest, retire_removed
+from app.integrations.voyage import VoyageEmbedder
+from app.services.ingest import Outcome, embed_missing, ingest, retire_removed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="fetch and parse, write nothing"
     )
 
+    commands.add_parser("embed", help="embed current segments that have no embedding")
     commands.add_parser("status", help="show what the corpus holds")
 
     args = parser.parse_args(argv)
@@ -39,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     if args.command == "ingest":
         return asyncio.run(_ingest(settings, args.authority, args.source, args.dry_run))
+    if args.command == "embed":
+        return asyncio.run(_embed(settings))
     return asyncio.run(_status(settings))
 
 
@@ -81,6 +87,22 @@ async def _ingest(
     for slug in retired:
         print(f"{'retired':<10} {'':<14} {slug}")
     return 1 if any(r.outcome is Outcome.FAILED for r in results) else 0
+
+
+async def _embed(settings: Settings) -> int:
+    if not settings.voyage_api_key:
+        print("VOYAGE_API_KEY is not set", file=sys.stderr)
+        return 2
+    # Retries absorb the low rate limits of Voyage's free tier.
+    client = voyageai.AsyncClient(api_key=settings.voyage_api_key, max_retries=5)
+    embedder = VoyageEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
+    engine = create_engine(settings.database_url)
+    try:
+        count = await embed_missing(PostgresCorpusRepository(engine), embedder)
+    finally:
+        await engine.dispose()
+    print(f"embedded {count} segments")
+    return 0
 
 
 async def _status(settings: Settings) -> int:

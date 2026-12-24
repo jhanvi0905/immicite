@@ -20,7 +20,13 @@ class SourceReader(Protocol):
 
 
 class Embedder(Protocol):
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Embed segment texts for storage."""
+        ...
+
+    async def embed_query(self, text: str) -> list[float]:
+        """Embed a question for searching the stored segments."""
+        ...
 
 
 class CorpusRepository(Protocol):

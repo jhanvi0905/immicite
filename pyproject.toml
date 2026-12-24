@@ -15,6 +15,7 @@ dependencies = [
     "pyyaml>=6.0",
     "sqlalchemy[asyncio]>=2.0.30",
     "uvicorn[standard]>=0.30",
+    "voyageai>=0.6.1",
 ]
 
 [project.scripts]

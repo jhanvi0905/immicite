@@ -36,6 +36,9 @@ class FakeEmbedder:
         self.embedded.extend(texts)
         return [self.vector(text) for text in texts]
 
+    async def embed_query(self, text: str) -> list[float]:
+        return self.vector(text)
+
     @staticmethod
     def vector(text: str) -> list[float]:
         digest = hashlib.sha256(text.encode()).digest()
