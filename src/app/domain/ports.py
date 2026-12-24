@@ -56,16 +56,18 @@ class CorpusRepository(Protocol):
         document: ParsedDocument,
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
+        contexts: Mapping[str, str],
     ) -> UUID:
         """Append a version and make its segments the current ones, atomically.
 
-        Embeddings are keyed by ref. A segment without one keeps the previous version's
-        embedding when its text hash is unchanged.
+        Embeddings and contexts are keyed by ref. Each segment stores its context, and its
+        text hash covers context and body. A segment without an embedding keeps the previous
+        version's when its text hash is unchanged.
         """
         ...
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, tuple[str, ...], str]]:
-        """Current segments with text but no embedding: (id, heading path, body)."""
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
+        """Current segments with text but no embedding: (id, context, body)."""
         ...
 
     async def set_embeddings(self, embeddings: Mapping[UUID, list[float]]) -> None: ...

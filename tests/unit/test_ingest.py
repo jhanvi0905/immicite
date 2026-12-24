@@ -75,11 +75,23 @@ async def test_changed_content_appends_a_version(repository):
     assert versions(repository)[1].segments[2].body == "Second rule, amended."
 
 
+FIRST_TEXT = "Regulations\nPart 1\nR1(1)\n\nFirst rule."
+SECOND_TEXT = "Regulations\nPart 1\nR1(2)\n\nSecond rule."
+AMENDED_SECOND_TEXT = "Regulations\nPart 1\nR1(2)\n\nSecond rule, amended."
+
+
+async def test_segments_are_embedded_with_their_context_before_their_body(repository):
+    embedder = FakeEmbedder()
+
+    await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository, embedder)
+
+    # The section has no text of its own, so there is nothing to embed for it.
+    assert embedder.embedded == [FIRST_TEXT, SECOND_TEXT]
+
+
 async def test_only_changed_segments_are_embedded_again(repository):
     reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder()
     await ingest([source()], reader, repository, embedder)
-    # The section has no text of its own, so there is nothing to embed for it.
-    assert embedder.embedded == ["Part 1\nFirst rule.", "Part 1\nSecond rule."]
 
     embedder.embedded.clear()
     reader.documents["regs"] = replace(
@@ -87,19 +99,49 @@ async def test_only_changed_segments_are_embedded_again(repository):
     )
     await ingest([source()], reader, repository, embedder)
 
-    assert embedder.embedded == ["Part 1\nSecond rule, amended."]
+    assert embedder.embedded == [AMENDED_SECOND_TEXT]
     current = {s.ref: s for s in versions(repository)[-1].segments}
-    assert current["R1(1)"].embedding == FakeEmbedder.vector("Part 1\nFirst rule.")
-    assert current["R1(2)"].embedding == FakeEmbedder.vector("Part 1\nSecond rule, amended.")
+    assert current["R1(1)"].embedding == FakeEmbedder.vector(FIRST_TEXT)
+    assert current["R1(2)"].embedding == FakeEmbedder.vector(AMENDED_SECOND_TEXT)
+
+
+async def test_re_ingesting_unchanged_text_makes_no_embedding_calls(repository):
+    reader, embedder = FakeSourceReader({"regs": DOCUMENT}), FakeEmbedder()
+    await ingest([source()], reader, repository, embedder)
+    embedder.embedded.clear()
+
+    await ingest([source()], reader, repository, embedder)
+
+    assert embedder.embedded == []
+
+
+async def test_a_changed_parent_re_embeds_its_children(repository):
+    with_lead_in = replace(DOCUMENT, segments=(replace(SECTION, body="Each rule:"), FIRST, SECOND))
+    reader, embedder = FakeSourceReader({"regs": with_lead_in}), FakeEmbedder()
+    await ingest([source()], reader, repository, embedder)
+
+    embedder.embedded.clear()
+    reader.documents["regs"] = replace(
+        DOCUMENT, segments=(replace(SECTION, body="Every rule:"), FIRST, SECOND)
+    )
+    await ingest([source()], reader, repository, embedder)
+
+    assert embedder.embedded == [
+        "Regulations\nPart 1\nR1\n\nEvery rule:",
+        "Regulations\nPart 1\nR1(1)\nEvery rule:\n\nFirst rule.",
+        "Regulations\nPart 1\nR1(2)\nEvery rule:\n\nSecond rule.",
+    ]
 
 
 async def test_ingest_without_an_embedder_can_be_backfilled(repository):
     await ingest([source()], FakeSourceReader({"regs": DOCUMENT}), repository)
     assert (await repository.status())[0].unembedded_segments == 2
+    embedder = FakeEmbedder()
 
-    embedded = await embed_missing(repository, FakeEmbedder())
+    embedded = await embed_missing(repository, embedder)
 
     assert embedded == 2
+    assert embedder.embedded == [FIRST_TEXT, SECOND_TEXT]
     assert (await repository.status())[0].unembedded_segments == 0
 
 

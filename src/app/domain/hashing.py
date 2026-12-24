@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from app.domain.corpus import ParsedDocument, ParsedSegment
+from app.domain.corpus import ParsedDocument
 
 
 def _sha256(value: object) -> str:
@@ -11,9 +11,9 @@ def _sha256(value: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def text_hash(segment: ParsedSegment) -> str:
+def text_hash(context: str, body: str) -> str:
     """Identifies what would be embedded. An unchanged hash means the embedding is reusable."""
-    return _sha256([list(segment.heading_path), segment.body])
+    return _sha256([context, body])
 
 
 def content_hash(document: ParsedDocument) -> str:

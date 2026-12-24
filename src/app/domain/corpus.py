@@ -144,6 +144,34 @@ class SourceStatus:
     last_checked_at: datetime | None
 
 
-def embedding_text(heading_path: tuple[str, ...], body: str) -> str:
+# How much of each ancestor's text a context carries: enough to say what a clause completes.
+LEAD_IN_CHARS = 300
+
+
+def _lead_in(body: str) -> str:
+    return body if len(body) <= LEAD_IN_CHARS else body[:LEAD_IN_CHARS] + "…"
+
+
+def segment_contexts(source: Source, document: ParsedDocument) -> dict[str, str]:
+    """Ref -> context: where each segment sits, built from the document's structure."""
+    by_ref = {segment.ref: segment for segment in document.segments}
+    contexts = {}
+    for segment in document.segments:
+        lines = [source.title]
+        if segment.heading_path:
+            lines.append(" > ".join(segment.heading_path))
+        lines.append(segment.ref)
+        lead_ins = []
+        parent = by_ref.get(segment.parent_ref)
+        while parent is not None:
+            if parent.body:
+                lead_ins.append(_lead_in(parent.body))
+            parent = by_ref.get(parent.parent_ref)
+        lines.extend(reversed(lead_ins))
+        contexts[segment.ref] = "\n".join(lines)
+    return contexts
+
+
+def embedding_text(context: str, body: str) -> str:
     """The text embedded for a segment: where it sits, then what it says."""
-    return "\n".join([" > ".join(heading_path), body]).strip()
+    return f"{context}\n\n{body}"

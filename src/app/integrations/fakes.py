@@ -46,7 +46,7 @@ class FakeEmbedder:
 class _Segment:
     id: UUID
     ref: str
-    heading_path: tuple[str, ...]
+    context: str
     body: str
     text_hash: str
     embedding: list[float] | None
@@ -119,18 +119,18 @@ class InMemoryCorpusRepository:
         document: ParsedDocument,
         captured_at: datetime,
         embeddings: Mapping[str, list[float]],
+        contexts: Mapping[str, str],
     ) -> UUID:
         previous = {s.ref: s for s in self.current(source_id)}
         segments = []
         for parsed in document.segments:
-            hash_ = text_hash(parsed)
+            context = contexts[parsed.ref]
+            hash_ = text_hash(context, parsed.body)
             embedding = embeddings.get(parsed.ref)
             old = previous.get(parsed.ref)
             if embedding is None and old is not None and old.text_hash == hash_:
                 embedding = old.embedding
-            segments.append(
-                _Segment(uuid4(), parsed.ref, parsed.heading_path, parsed.body, hash_, embedding)
-            )
+            segments.append(_Segment(uuid4(), parsed.ref, context, parsed.body, hash_, embedding))
         version = _Version(uuid4(), content_hash, segments)
         row = self.rows[source_id]
         row.versions.append(version)
@@ -138,9 +138,9 @@ class InMemoryCorpusRepository:
         row.last_checked_at = captured_at
         return version.id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, tuple[str, ...], str]]:
+    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str]]:
         missing = [
-            (s.id, s.heading_path, s.body)
+            (s.id, s.context, s.body)
             for source_id in self.rows
             for s in self.current(source_id)
             if s.embedding is None and s.body

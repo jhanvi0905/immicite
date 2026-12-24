@@ -40,10 +40,10 @@ def test_content_hash_changes_with_text_dates_and_structure():
     assert len(hashes) == len(variants) + 1
 
 
-def test_text_hash_ignores_what_is_not_embedded():
-    assert text_hash(SEGMENT) == text_hash(
-        replace(SEGMENT, last_amended_on=None, depth=3, url="https://example.test/moved")
-    )
-    assert text_hash(SEGMENT) == text_hash(replace(SEGMENT, anchor="s1", links=(LINK,)))
-    assert text_hash(SEGMENT) != text_hash(replace(SEGMENT, body="Other text."))
-    assert text_hash(SEGMENT) != text_hash(replace(SEGMENT, heading_path=("Part 2",)))
+def test_text_hash_is_equal_for_equal_context_and_body():
+    assert text_hash("ctx", "Some text.") == text_hash("ctx", "Some text.")
+
+
+def test_text_hash_changes_with_the_context_or_the_body():
+    assert text_hash("ctx", "Some text.") != text_hash("other ctx", "Some text.")
+    assert text_hash("ctx", "Some text.") != text_hash("ctx", "Other text.")
