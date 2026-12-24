@@ -43,6 +43,13 @@ uv run immicite status           # what the corpus holds
 uv run pytest
 ```
 
+## Results
+Retrieval against the published gold set (`evals/cases/`), written by `immicite eval`.
+Per-case detail is in [evals/results/latest.md](evals/results/latest.md).
+
+<!-- results:start -->
+<!-- results:end -->
+
 ## Repository layout
 ```
 src/app/

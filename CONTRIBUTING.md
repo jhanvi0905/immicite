@@ -27,11 +27,26 @@ uv run immicite embed                # embed segments that have none, flag trunc
 uv run immicite status               # what the corpus holds
 uv run immicite search "..."         # list the segments retrieved for a question (needs VOYAGE_API_KEY)
 uv run immicite ask "..."            # answer a question with cited segments (needs VOYAGE_API_KEY and Anthropic credentials)
+uv run immicite eval --retrieval-only # score retrieval on the gold set (needs VOYAGE_API_KEY)
 uv run uvicorn app.main:app --reload # run the API on http://localhost:8000
 ```
 
 The `Makefile` wraps the common ones: `make up migrate ingest embed status`,
-`make search Q="..."`, `make ask Q="..."`, and `make check` runs the same gates as CI.
+`make search Q="..."`, `make ask Q="..."`, `make eval ARGS=--retrieval-only`, and
+`make check` runs the same gates as CI.
+
+## Running the eval
+`uv run immicite eval --retrieval-only` scores retrieval on the published gold set
+(`evals/cases/pgwp.yaml`; pass `--cases PATH` to choose others) and writes:
+- `evals/results/latest.md` (committed): the summary, settings, corpus date and, per
+  case, its id, category, expected refs, top 5 retrieved refs and hit. Refs and scores
+  only, never segment or answer text.
+- The results table in `README.md`, between the `results:start` and `results:end` markers.
+- `evals/results/runs/<UTC timestamp>.json` (gitignored): the full detail of the run.
+
+`--include-heldout` also scores `evals/cases/heldout.yaml`. Held-out results go to the
+run detail only, never to `latest.md` or the README. Commit `latest.md` and the README
+table with any change that moves the numbers.
 
 To add a document to the corpus, add an entry to `sources.yaml` and run the ingest.
 A page entry has no slug: it is derived from the page's address.
