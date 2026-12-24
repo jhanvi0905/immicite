@@ -3,17 +3,15 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import anthropic
-import httpx2
+import anthropic_stubs
 import pytest
 from anthropic.types.beta import BetaMessage
+from anthropic_stubs import SERVER_ERROR, SPEND_CAP, Sleeps, status_error
 
 from app.domain.answers import ModelPart, Usage
 from app.domain.corpus import Authority, SegmentView
-from app.integrations.anthropic_answerer import (
-    AnthropicAnswerer,
-    AnthropicFailure,
-    anthropic_client,
-)
+from app.integrations.anthropic_answerer import AnthropicAnswerer
+from app.integrations.anthropic_client import AnthropicFailure, anthropic_client
 
 MODEL = "claude-sonnet-5-5"
 
@@ -41,18 +39,7 @@ SEGMENTS = [
 
 
 def message(content: list[dict], stop_reason: str = "end_turn") -> BetaMessage:
-    return BetaMessage.model_validate(
-        {
-            "id": "msg_1",
-            "type": "message",
-            "role": "assistant",
-            "model": MODEL,
-            "stop_reason": stop_reason,
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1200, "output_tokens": 80},
-            "content": content,
-        }
-    )
+    return anthropic_stubs.message(BetaMessage, MODEL, content, stop_reason, usage=(1200, 80))
 
 
 def location(index: int, cited_text: str) -> dict:
@@ -143,31 +130,8 @@ async def test_citation_locations_map_back_to_segment_indexes():
     assert answer.stop_reason == "end_turn"
 
 
-def status_error(cls, status: int, body: dict, headers: dict | None = None) -> Exception:
-    request = httpx2.Request("POST", "https://api.anthropic.test/v1/messages")
-    response = httpx2.Response(status, request=request, headers=headers or {}, json=body)
-    return cls(f"Error code: {status}", response=response, body=body)
-
-
-SPEND_CAP = {
-    "type": "error",
-    "error": {
-        "type": "rate_limit_error",
-        "message": "You have reached your spend limit.",
-        "details": {"error_code": "enforced_spend_limit_reached"},
-    },
-}
-SERVER_ERROR = {"type": "error", "error": {"type": "api_error", "message": "Internal error"}}
 RATE_LIMITED = {"type": "error", "error": {"type": "rate_limit_error", "message": "Slow down"}}
 OK = message([{"type": "text", "text": "Fine.", "citations": [location(0, "A")]}])
-
-
-class Sleeps:
-    def __init__(self) -> None:
-        self.waits: list[float] = []
-
-    async def __call__(self, seconds: float) -> None:
-        self.waits.append(seconds)
 
 
 async def test_a_spend_cap_429_is_never_retried_and_names_the_cause():

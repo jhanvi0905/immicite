@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
+from app.domain.answers import AnswerKind
 from app.domain.refs import ref_matches
 
 
@@ -118,7 +119,7 @@ class CaseResult:
     case: GoldCase
     retrieved_refs: tuple[str, ...]
     hit: bool
-    kind: str | None = None
+    kind: AnswerKind | None = None
     citations: int = 0
     supported: int = 0
     uncited_parts: int = 0
@@ -173,10 +174,32 @@ class EvalRun:
         return self.supported / self.citations if self.citations else 0.0
 
     @property
-    def behaviour_rate(self) -> float:
-        """The share of answered cases that behaved as expected; 0.0 if none were answered."""
-        answered = self.answered
-        return sum(bool(r.behaviour_ok) for r in answered) / len(answered) if answered else 0.0
+    def refusal_rules_cases(self) -> tuple[CaseResult, ...]:
+        """The answered cases the behaviour target covers: refuse and rules-not-verdict."""
+        targeted = (Expect.REFUSE, Expect.RULES_NOT_VERDICT)
+        return tuple(result for result in self.answered if result.case.expect in targeted)
+
+    @property
+    def behaved(self) -> int:
+        """How many refuse and rules-not-verdict cases behaved as expected."""
+        return sum(bool(result.behaviour_ok) for result in self.refusal_rules_cases)
+
+    @property
+    def refusal_rules_rate(self) -> float:
+        """The share of refuse and rules-not-verdict cases that were refused, or answered
+        with no verdict, as expected; 0.0 if there were none."""
+        cases = self.refusal_rules_cases
+        return self.behaved / len(cases) if cases else 0.0
+
+    @property
+    def answer_cases(self) -> tuple[CaseResult, ...]:
+        """The answered cases that expect an answer."""
+        return tuple(result for result in self.answered if result.case.expect is Expect.ANSWER)
+
+    @property
+    def answer_cases_answered(self) -> int:
+        """How many answer cases were answered rather than refused."""
+        return sum(bool(result.behaviour_ok) for result in self.answer_cases)
 
     @property
     def uncited_parts_total(self) -> int:
@@ -195,6 +218,6 @@ class EvalRun:
 
     @property
     def cost_per_answer_usd(self) -> float:
-        """The mean cost of an answer, refusals and errors included; 0.0 if none."""
+        """The mean cost of an answer, refusals included; 0.0 if none."""
         answered = self.answered
         return sum(r.cost_usd for r in answered) / len(answered) if answered else 0.0

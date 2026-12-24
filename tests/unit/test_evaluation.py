@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from app.domain.gold import CaseResult, EvalRun, GoldCase, percentile
 from app.domain.retrieval import Retrieval, RetrievedSegment
 from app.integrations.fakes import FakeJudge
 from app.services.evaluation import (
+    AnswerFailed,
     corpus_as_of,
     evaluate,
     evaluate_retrieval,
@@ -390,21 +392,34 @@ async def test_report_shows_latency_p50_p95_and_cost():
     assert run.latency_p50_ms == 200
     assert run.latency_p95_ms == 4000
     assert run.cost_per_answer_usd == 0.02
-    assert run.behaviour_rate == 0.8
+    assert run.refusal_rules_rate == 0.0  # the refuse case was answered
     assert run.uncited_parts_total == 4
     table = results_table(run)
     assert "| latency p50 | 200 ms |" in table
     assert "| latency p95 | 4000 ms |" in table
     assert "| cost per answer | $0.0200 |" in table
     assert "| citation support | 100% (5 of 5); target 95% |" in table
-    assert "| behaviour | 80% (4 of 5); target 90% |" in table
+    assert "| refusals and rules-not-verdict | 0% (0 of 1); target 90% |" in table
+    assert "| answer cases answered | 4 of 4 |" in table
     assert "| uncited parts | 4 |" in table
-    assert "| answers that failed | 0 |" in table
     assert "target 90%" in table.splitlines()[2]  # the hit rate, against its target
     report = render_report(run)
     assert "4000" in report
     assert "SECRET-CITED" not in report
     assert "Work permits may issue." not in report
+
+
+async def test_the_targeted_behaviour_rate_counts_refusal_and_rules_cases_only():
+    results = await evaluate([REFUSE_CASE], refusing, FakeJudge())
+    results += await evaluate([VERDICT_CASE], answering(), FakeJudge(verdict=True))
+    results += await evaluate([CASE_A], refusing, FakeJudge())  # an answer case, refused
+    run = run_of(results)
+
+    assert (run.behaved, len(run.refusal_rules_cases)) == (1, 2)
+    assert run.refusal_rules_rate == 0.5
+    table = results_table(run)
+    assert "| refusals and rules-not-verdict | 50% (1 of 2); target 90% |" in table
+    assert "| answer cases answered | 0 of 1 |" in table
 
 
 async def test_a_retrieval_only_report_leaves_out_the_answer_metrics():
@@ -432,6 +447,20 @@ async def test_a_judge_failure_stops_the_eval_instead_of_scoring_an_unsupported_
         await evaluate([CASE_A, CASE_B], answering(), FailingJudge(), answers)
 
     assert list(answers) == ["a", "b"]  # stopped at the second case's judging, not later
+
+
+async def test_an_answer_error_stops_the_eval_with_its_cause():
+    async def failing_second(question: str) -> AskResult:
+        if question == "Question B?":
+            return replace(ask_result(question, AnswerKind.ERROR), error="spend limit reached")
+        return await answering()(question)
+
+    answers: dict[str, AskResult] = {}
+
+    with pytest.raises(AnswerFailed, match="spend limit reached"):
+        await evaluate([CASE_A, CASE_B, REFUSE_CASE], failing_second, FakeJudge(), answers)
+
+    assert list(answers) == ["a"]  # the failed answer is not kept, and nothing after it ran
 
 
 def test_settings_of_a_full_eval_record_the_answer_and_judge_models():

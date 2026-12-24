@@ -17,6 +17,11 @@ from app.domain.retrieval import RRF_K, Retrieval
 from app.services import retrieval
 
 
+class AnswerFailed(Exception):
+    """An answer came back as an error (a spend cap, auth, or retries run out). It stops the
+    full eval: the message is the answer's error."""
+
+
 async def evaluate_retrieval(
     cases: Sequence[GoldCase],
     retrieve_fn: Callable[[str], Awaitable[Retrieval]],
@@ -44,13 +49,16 @@ async def evaluate(
 ) -> list[CaseResult]:
     """Answer each case's question, in order, and score the answer.
 
-    Retrieval is scored from the answer's own retrieval. A judge failure is not caught: it
-    stops the eval, so a call that could not be graded is never scored as a "no". When
-    `answers` is given, each case's answer is stored in it under the case id.
+    Retrieval is scored from the answer's own retrieval. An error answer raises AnswerFailed
+    and a judge failure is not caught: either stops the eval, so a call that failed is never
+    scored, and never counted in latency or cost. When `answers` is given, each case's answer
+    is stored in it under the case id; an error answer is not.
     """
     results = []
     for case in cases:
         answer = await ask_fn(case.question)
+        if answer.kind is AnswerKind.ERROR:
+            raise AnswerFailed(answer.error)
         if answers is not None:
             answers[case.id] = answer
         refs = answer.retrieval.refs
@@ -60,7 +68,7 @@ async def evaluate(
                 case,
                 tuple(refs),
                 retrieval_hit(case, refs),
-                kind=answer.kind.value,
+                kind=answer.kind,
                 citations=len(verdicts),
                 supported=sum(verdicts),
                 uncited_parts=answer.uncited_parts,
@@ -201,7 +209,7 @@ def run_detail(
     if answers is not None:
         detail |= {
             "citation_support": run.citation_support,
-            "behaviour_rate": run.behaviour_rate,
+            "refusal_rules_rate": run.refusal_rules_rate,
             "uncited_parts": run.uncited_parts_total,
             "latency_p50_ms": run.latency_p50_ms,
             "latency_p95_ms": run.latency_p95_ms,
@@ -211,15 +219,15 @@ def run_detail(
     return detail
 
 
-# ADR 0001's targets for v0.1.
+# The v0.1 milestone's targets (issue #28, "Done when").
 HIT_RATE_TARGET = 0.90
 CITATION_SUPPORT_TARGET = 0.95
-BEHAVIOUR_TARGET = 0.90
+REFUSAL_RULES_TARGET = 0.90
 
 
 def results_table(run: EvalRun) -> str:
-    """The summary table: hit rate and, for the full eval, the answer metrics, each rate
-    against its ADR 0001 target; then the settings, corpus date and run time."""
+    """The summary table: hit rate and, for the full eval, the answer metrics, each
+    targeted rate against its v0.1 milestone target (#28); then the settings, corpus date and run time."""
     return "\n".join(
         [
             "| metric | value |",
@@ -238,22 +246,20 @@ def results_table(run: EvalRun) -> str:
 
 def _answer_rows(run: EvalRun) -> list[str]:
     """The full eval's rows; none for a retrieval-only run."""
-    answered = run.answered
-    if not answered:
+    if not run.answered:
         return []
-    behaved = sum(bool(result.behaviour_ok) for result in answered)
-    failed = sum(result.kind == AnswerKind.ERROR for result in answered)
     return [
         (
             f"| citation support | {run.citation_support:.0%} "
             f"({run.supported} of {run.citations}); target {CITATION_SUPPORT_TARGET:.0%} |"
         ),
         (
-            f"| behaviour | {run.behaviour_rate:.0%} ({behaved} of {len(answered)}); "
-            f"target {BEHAVIOUR_TARGET:.0%} |"
+            f"| refusals and rules-not-verdict | {run.refusal_rules_rate:.0%} "
+            f"({run.behaved} of {len(run.refusal_rules_cases)}); "
+            f"target {REFUSAL_RULES_TARGET:.0%} |"
         ),
+        f"| answer cases answered | {run.answer_cases_answered} of {len(run.answer_cases)} |",
         f"| uncited parts | {run.uncited_parts_total} |",
-        f"| answers that failed | {failed} |",
         f"| latency p50 | {run.latency_p50_ms:.0f} ms |",
         f"| latency p95 | {run.latency_p95_ms:.0f} ms |",
         f"| cost per answer | ${run.cost_per_answer_usd:.4f} |",
