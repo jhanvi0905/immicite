@@ -9,14 +9,16 @@
 
 sources:
   # ---- Law ----
+  # Fetched from Justice Canada's XML repository on GitHub: laws-lois.justice.gc.ca
+  # challenges automated clients (#40). Citations still link to web_url.
   - slug: irpa
     title: Immigration and Refugee Protection Act
     authority: act
     kind: law_xml
     ref_prefix: A
     web_url: https://laws-lois.justice.gc.ca/eng/acts/I-2.5/
-    url: https://laws-lois.justice.gc.ca/eng/XML/I-2.5.xml
-    licence: Reproduction of Federal Law Order (SI/97-5)
+    url: https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/eng/acts/I-2.5.xml
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence – Canada
 
   - slug: irpr
     title: Immigration and Refugee Protection Regulations
@@ -24,8 +26,8 @@ sources:
     kind: law_xml
     ref_prefix: R
     web_url: https://laws-lois.justice.gc.ca/eng/regulations/SOR-2002-227/
-    url: https://laws-lois.justice.gc.ca/eng/XML/SOR-2002-227.xml
-    licence: Reproduction of Federal Law Order (SI/97-5)
+    url: https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/eng/regulations/SOR-2002-227.xml
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence – Canada
 
   # ---- Officer instructions (program delivery instructions) ----
   - title: "Study permits: Who needs a study permit"
