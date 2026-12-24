@@ -53,7 +53,7 @@ src/app/
 migrations/       database schema (Alembic)
 sources.yaml      the documents that make up the corpus
 tests/            unit and integration tests
-evals/            human-written eval cases and the runner
+evals/            the human-written gold set (evals/cases/README.md)
 docs/             product brief, architecture and decision records
 ```
 
