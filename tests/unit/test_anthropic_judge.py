@@ -2,29 +2,19 @@ import json
 from types import SimpleNamespace
 
 import anthropic
-import httpx2
+import anthropic_stubs
 import pytest
 from anthropic.types import Message
+from anthropic_stubs import SERVER_ERROR, SPEND_CAP, Sleeps, status_error
 
-from app.integrations.anthropic_answerer import AnthropicFailure
+from app.integrations.anthropic_client import AnthropicFailure
 from app.integrations.anthropic_judge import AnthropicJudge
 
 MODEL = "claude-haiku-5-5"
 
 
 def message(text: str, stop_reason: str = "end_turn") -> Message:
-    return Message.model_validate(
-        {
-            "id": "msg_1",
-            "type": "message",
-            "role": "assistant",
-            "model": MODEL,
-            "stop_reason": stop_reason,
-            "stop_sequence": None,
-            "usage": {"input_tokens": 300, "output_tokens": 10},
-            "content": [{"type": "text", "text": text}],
-        }
-    )
+    return anthropic_stubs.message(Message, MODEL, [{"type": "text", "text": text}], stop_reason)
 
 
 class StubAnthropic:
@@ -42,31 +32,6 @@ class StubAnthropic:
         if isinstance(step, Exception):
             raise step
         return step
-
-
-class Sleeps:
-    def __init__(self) -> None:
-        self.waits: list[float] = []
-
-    async def __call__(self, seconds: float) -> None:
-        self.waits.append(seconds)
-
-
-def status_error(cls, status: int, body: dict, headers: dict | None = None) -> Exception:
-    request = httpx2.Request("POST", "https://api.anthropic.test/v1/messages")
-    response = httpx2.Response(status, request=request, headers=headers or {}, json=body)
-    return cls(f"Error code: {status}", response=response, body=body)
-
-
-SPEND_CAP = {
-    "type": "error",
-    "error": {
-        "type": "rate_limit_error",
-        "message": "You have reached your spend limit.",
-        "details": {"error_code": "enforced_spend_limit_reached"},
-    },
-}
-SERVER_ERROR = {"type": "error", "error": {"type": "api_error", "message": "Internal error"}}
 
 
 async def test_citation_support_is_asked_with_a_json_schema_and_read_back():

@@ -39,16 +39,17 @@ The `Makefile` wraps the common ones: `make up migrate ingest embed status`,
 ## Running the eval
 `uv run immicite eval` answers each case in the published gold set (`evals/cases/pgwp.yaml`;
 pass `--cases PATH` to choose others) and scores it: retrieval hit, citation support (a
-judge on the judge model checks each citation against its claim), behaviour (refuse cases
-refused, answer cases answered, rules-not-verdict cases answered with no verdict), uncited
-parts, p50 and p95 latency and cost per answer. It calls Anthropic for every answer and
-citation, so it costs money. If a judge call fails (a spend cap, or an error retrying could
-not fix), the eval stops with the cause and writes nothing. `--retrieval-only` scores
-retrieval alone and makes no Anthropic calls. The run writes:
-- `evals/results/latest.md` (committed): the summary (each score against ADR 0001's
-  target, model and retrieval settings, corpus date) and, per case, its id, category,
-  expected refs, top 5 retrieved refs and hit, plus the answer scores in a full eval. Refs
-  and scores only, never segment or answer text.
+judge on the judge model checks each citation against its claim), refusals and
+rules-not-verdict (refuse cases refused, rules-not-verdict cases answered with no verdict),
+answer cases answered, uncited parts, p50 and p95 latency and cost per answer. It calls
+Anthropic for every answer and citation, so it costs money. If an answer or a judge call
+fails (a spend cap, or an error retrying could not fix), the eval stops with the cause and
+writes nothing. `--retrieval-only` scores retrieval alone and makes no Anthropic calls. The
+run writes:
+- `evals/results/latest.md` (committed): the summary (each targeted score against the v0.1
+  milestone's target in issue #28, model and retrieval settings, corpus date) and, per
+  case, its id, category, expected refs, top 5 retrieved refs and hit, plus the answer
+  scores in a full eval. Refs and scores only, never segment or answer text.
 - The summary table in `README.md`, between the `results:start` and `results:end` markers.
 - `evals/results/runs/<UTC timestamp>.json` (gitignored): the full detail of the run,
   answer text included.

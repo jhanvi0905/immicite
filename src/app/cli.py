@@ -23,11 +23,8 @@ from app.domain.corpus import Authority, SegmentView
 from app.domain.gold import TARGET_MIX, EvalRun
 from app.domain.ports import IngestAlreadyRunning
 from app.domain.retrieval import Retrieval
-from app.integrations.anthropic_answerer import (
-    AnthropicAnswerer,
-    AnthropicFailure,
-    anthropic_client,
-)
+from app.integrations.anthropic_answerer import AnthropicAnswerer
+from app.integrations.anthropic_client import AnthropicFailure, anthropic_client
 from app.integrations.anthropic_judge import AnthropicJudge
 from app.integrations.db.repository import (
     PostgresCorpusRepository,
@@ -42,6 +39,7 @@ from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
 from app.services.answering import ask
 from app.services.evaluation import (
+    AnswerFailed,
     corpus_as_of,
     evaluate,
     evaluate_retrieval,
@@ -428,8 +426,9 @@ async def _eval(
             try:
                 published_results = await evaluate(published, ask_fn, judge, answers)
                 heldout_results = await evaluate(heldout, ask_fn, judge, answers)
-            except AnthropicFailure as error:
-                # Nothing is written: a run the judge could not finish has no scores.
+            except (AnthropicFailure, AnswerFailed) as error:
+                # Nothing is written: a run an answer or the judge could not finish has no
+                # scores.
                 print(f"eval stopped after {len(answers)} answers: {error}", file=sys.stderr)
                 return 1
             retrievals = {case_id: answer.retrieval for case_id, answer in answers.items()}

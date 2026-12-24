@@ -1,6 +1,8 @@
+from dataclasses import replace
 from datetime import date
 from uuid import uuid4
 
+import app.cli
 from app.cli import VERDICT_NOTICE, format_answer, format_gold_report, format_ref_list, main
 from app.domain.answers import AnswerKind, AnswerPart, AskResult, Citation
 from app.domain.corpus import Authority, SegmentView
@@ -185,3 +187,64 @@ def test_gold_check_of_an_invalid_file_exits_2_and_says_why(tmp_path, capsys):
 
     assert main(["gold-check", str(bad)]) == 2
     assert "expected a top-level `cases` list" in capsys.readouterr().err
+
+
+# Made-up cases for testing the CLI; not gold cases.
+CASES = """\
+cases:
+  - id: a
+    question: Question A?
+    expect: answer
+    category: simple_fact
+    refs: [R1]
+  - id: b
+    question: Question B?
+    expect: answer
+    category: simple_fact
+    refs: [R2]
+  - id: c
+    question: Question C?
+    expect: answer
+    category: simple_fact
+    refs: [R3]
+"""
+
+
+class FakeEngine:
+    async def dispose(self) -> None:
+        pass
+
+
+def test_a_full_eval_that_fails_mid_run_exits_1_and_writes_nothing(monkeypatch, tmp_path, capsys):
+    """The second answer fails (as a spend cap would): the eval stops with that cause."""
+    (tmp_path / "cases.yaml").write_text(CASES)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app.cli, "_voyage_embedder", lambda settings: object())
+    monkeypatch.setattr(app.cli, "create_engine", lambda url: FakeEngine())
+    monkeypatch.setattr(app.cli, "anthropic_client", lambda api_key: object())
+
+    async def fake_ask(question, **_):
+        result = AskResult(
+            question=question,
+            kind=AnswerKind.ANSWER,
+            parts=(AnswerPart("Uncited.", ()),),
+            citations=(),
+            retrieval=Retrieval(question, ()),
+            verdict_notice=False,
+            uncited_parts=0,
+            usage=None,
+            cost_usd=0.0,
+            latency_ms=5,
+            error=None,
+        )
+        if question == "Question B?":
+            return replace(result, kind=AnswerKind.ERROR, error="spend limit reached")
+        return result
+
+    monkeypatch.setattr(app.cli, "ask", fake_ask)
+
+    assert main(["eval", "--cases", "cases.yaml"]) == 1
+
+    error = capsys.readouterr().err.strip()
+    assert error.endswith("eval stopped after 1 answers: spend limit reached")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["cases.yaml"]

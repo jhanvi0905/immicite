@@ -9,7 +9,7 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.integrations.anthropic_answerer import AnthropicFailure, send_with_retries
+from app.integrations.anthropic_client import AnthropicFailure, send_with_retries
 
 # A one-field JSON reply needs little room; adaptive thinking at low effort shares it.
 MAX_TOKENS = 2048
