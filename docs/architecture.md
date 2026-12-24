@@ -216,7 +216,8 @@ reason embedding does not (ADR 0010).
   manifest, which citation links are built from.
 - **Version:** source, content hash, raw payload, captured date, published date.
   Append-only.
-- **Segment:** version, parent segment, ref, kind, depth, heading path, body (its own
+- **Segment:** version, parent segment, ref, kind (`section`, `subsection`, `rows` for a
+  row group of an oversized table, ADR 0002; law segments have their own kinds), depth, heading path, body (its own
   text only), official URL (to the clause or heading where the publisher allows), text
   hash, last-amended date, language, `is_current`, 1,024-dimension embedding (empty
   until embedded), `embedding_truncated` (the embedding covers only the start of the
@@ -496,8 +497,9 @@ time as `Last-Modified`, so its pages are fetched and hashed every run.
 - The confidence threshold for program detection.
 - Path prefixes for every program section.
 - Ref prefixes for the Citizenship Act and Regulations.
-- Which segment levels are embedded and retrieved, and how long page sections are split
-  (until then, over-limit sections are embedded truncated and flagged: ADR 0002).
+- Which segment levels are embedded and retrieved. Oversized tables are split into row
+  groups and other over-limit sections are embedded truncated and flagged (ADR 0002); how
+  long prose sections are split stays open.
 - Whether admission by citation count is sticky.
 - Whether rollback also holds a source, so the next run does not undo it.
 - The per-run limits, and where alerts and run summaries are sent.

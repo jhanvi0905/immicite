@@ -12,6 +12,10 @@ _Avoid_: Document, page (when meaning any source)
 The smallest addressable piece of a source: a provision of law down to its subclause, or a section of a page. The unit that is retrieved and cited.
 _Avoid_: Chunk, passage, clause (when meaning any segment)
 
+**Row group**:
+A segment holding a run of whole rows cut from a table too large to embed as one, with the table's header row repeated. Its ref is the section's ref, `/`, and a slug of its first cell (ADR 0002).
+_Avoid_: Table chunk
+
 **Ref**:
 The stable name of a segment, such as `R205(c)(ii)` for law or a page slug with a section for pages. It stays the same across versions.
 _Avoid_: ID, key, anchor
