@@ -217,8 +217,8 @@ reason embedding does not (ADR 0010).
 - **Version:** source, content hash, raw payload, captured date, published date.
   Append-only.
 - **Segment:** version, parent segment, ref, kind (`section`, `subsection`, `rows` for a
-  row group of an oversized table, ADR 0002; law segments have their own kinds), depth, heading path, body (its own
-  text only), official URL (to the clause or heading where the publisher allows), text
+  row group of an oversized table, ADR 0002; law segments have their own kinds), depth,
+  heading path, body (its own text only), official URL (to the clause or heading where the publisher allows), text
   hash, last-amended date, language, `is_current`, 1,024-dimension embedding (empty
   until embedded), `embedding_truncated` (the embedding covers only the start of the
   text, ADR 0002), generated full-text vector, and the publisher's anchor.
