@@ -34,6 +34,13 @@ Refs use the formats in `src/app/domain/refs.py`: `R205(c)(ii)` and `A30(1)` for
 section of a Canada.ca page. A ref may not be empty or carry leading or trailing spaces.
 Check each ref against the ingested corpus before committing it.
 
+## Checking the cases
+- `immicite refs [--source SLUG]` lists every current ref with the start of its text, so
+  refs can be copied, not typed. Its output is government text: keep it under `data/`.
+- `immicite gold-check` loads `pgwp.yaml` and, if present, `heldout.yaml`, looks up every
+  ref, compares the mix with the target below, and prints each case beside the text of its
+  refs. It exits 0 only when every ref resolves and the mix matches.
+
 ## Scoring retrieval
 - An expected ref is matched by the same ref or by one of its descendant clauses:
   `R205(c)(ii)` matches an expected `R205(c)`, but `R205` does not.

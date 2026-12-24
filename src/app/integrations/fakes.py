@@ -319,6 +319,21 @@ class InMemorySegmentSearch:
         }
         return [by_id[id_] for id_ in ids if id_ in by_id]
 
+    async def list_current(self, source_slugs: Collection[str] = ()) -> list[SegmentView]:
+        rows = sorted(
+            (
+                row
+                for row in self._repository.rows.values()
+                if not source_slugs or row.source.slug in source_slugs
+            ),
+            key=lambda row: (row.source.authority.rank, row.source.slug),
+        )
+        return [
+            self._view(row, row.versions[-1], segment)
+            for row in rows
+            for segment in self._repository.current(row.id)
+        ]
+
     async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
         """Nearest by cosine similarity to the stored fake vectors."""
         scored = [

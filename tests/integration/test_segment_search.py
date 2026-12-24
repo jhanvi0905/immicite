@@ -134,3 +134,24 @@ def test_show_an_unknown_ref_exits_1(database_url, monkeypatch, capsys):
 
     assert main(["show", "R999"]) == 1
     assert capsys.readouterr().err.strip() == "no current segment R999"
+
+
+ACT = SOURCE.model_copy(
+    update={"slug": "act", "title": "Act", "authority": Authority.ACT, "ref_prefix": "A"}
+)
+ACT_SECTION = ParsedSegment("A1", None, "section", 0, (), "Words.", URL, None)
+
+
+async def test_list_current_orders_by_authority_then_source_order_and_filters(store):
+    repository, search = store
+    reader = FakeSourceReader({"regs": DOCUMENT, "act": ParsedDocument((ACT_SECTION,), None)})
+    await ingest([SOURCE, ACT], reader, repository)
+    reader.documents["regs"] = AMENDED
+    await ingest([SOURCE], reader, repository)
+
+    everything = await search.list_current()
+    regs_only = await search.list_current(["regs"])
+
+    assert [view.ref for view in everything] == ["A1", "R1", "R1(1)", "R1(2)"]
+    assert everything[-1].body == "Students may not work."
+    assert [view.ref for view in regs_only] == ["R1", "R1(1)", "R1(2)"]

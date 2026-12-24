@@ -423,6 +423,23 @@ class PostgresSegmentSearch:
             by_id = {view.id: view for view in map(_segment_view, rows)}
         return [by_id[id_] for id_ in ids if id_ in by_id]
 
+    async def list_current(self, source_slugs: Collection[str] = ()) -> list[SegmentView]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    _SEGMENT_VIEW_SQL
+                    + """
+                    JOIN authority_levels lvl ON lvl.name = src.authority
+                    WHERE seg.is_current
+                      AND (cardinality(CAST(:slugs AS text[])) = 0
+                           OR src.slug = ANY(CAST(:slugs AS text[])))
+                    ORDER BY lvl.rank, src.slug, seg.position
+                    """
+                ),
+                {"slugs": list(source_slugs)},
+            )
+            return [_segment_view(row) for row in rows]
+
     async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
