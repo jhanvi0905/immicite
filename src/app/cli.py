@@ -1,15 +1,17 @@
 """Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF`, `search`, `ask`,
-`refs` and `gold-check`.
+`refs`, `gold-check` and `eval`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import voyageai
@@ -18,8 +20,9 @@ import yaml
 from app.config import Settings
 from app.domain.answers import AnswerKind, AskResult
 from app.domain.corpus import Authority, SegmentView
-from app.domain.gold import TARGET_MIX
+from app.domain.gold import TARGET_MIX, EvalRun
 from app.domain.ports import IngestAlreadyRunning
+from app.domain.retrieval import Retrieval
 from app.integrations.anthropic_answerer import AnthropicAnswerer, anthropic_client
 from app.integrations.db.repository import (
     PostgresCorpusRepository,
@@ -32,6 +35,12 @@ from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
 from app.services.answering import ask
+from app.services.evaluation import (
+    evaluate_retrieval,
+    render_report,
+    replace_between_markers,
+    results_table,
+)
 from app.services.gold_check import CaseCheck, check_gold_cases
 from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
 from app.services.retrieval import retrieve
@@ -73,6 +82,26 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FILE",
         help=f"default: {', '.join(map(str, GOLD_FILES))}",
     )
+    eval_parser = commands.add_parser(
+        "eval", help="score the gold set; write the report, the README table and the run detail"
+    )
+    eval_parser.add_argument(
+        "--cases",
+        action="append",
+        type=Path,
+        metavar="PATH",
+        help=f"published cases to score (default: {GOLD_FILES[0]})",
+    )
+    eval_parser.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="score retrieval only (the only mode until answers are scored)",
+    )
+    eval_parser.add_argument(
+        "--include-heldout",
+        action="store_true",
+        help=f"also score {GOLD_FILES[1]}; its results go to the run detail only",
+    )
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -92,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_refs(settings, args.source or ()))
     if args.command == "gold-check":
         return asyncio.run(_gold_check(settings, args.files))
+    if args.command == "eval":
+        return asyncio.run(_eval(settings, args.cases or [GOLD_FILES[0]], args.include_heldout))
     return asyncio.run(_status(settings))
 
 
@@ -322,6 +353,124 @@ async def _gold_check(settings: Settings, paths: Sequence[Path]) -> int:
         await engine.dispose()
     print(format_gold_report(checks, file_counts))
     return 1 if gold_problems(checks) else 0
+
+
+RESULTS_DIR = Path("evals/results")
+README = Path("README.md")
+RETRIEVAL_KEEP = 8
+RETRIEVAL_PER_LIST = 30
+
+
+async def _eval(settings: Settings, paths: Sequence[Path], include_heldout: bool) -> int:
+    heldout_path = GOLD_FILES[1]
+    try:
+        published = load_gold_set(paths)
+        heldout = load_gold_set([heldout_path]) if include_heldout else []
+        shared = {case.id for case in published} & {case.id for case in heldout}
+        if shared:
+            raise ValueError(f"duplicate case ids: {', '.join(sorted(shared))}")
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        print(f"invalid gold set: {error}", file=sys.stderr)
+        return 2
+    embedder = _voyage_embedder(settings)
+    if embedder is None:
+        return 2
+
+    started_at = datetime.now(UTC)
+    retrievals: dict[str, Retrieval] = {}
+    engine = create_engine(settings.database_url)
+    try:
+        search = PostgresSegmentSearch(engine)
+
+        async def retrieve_fn(question: str) -> Retrieval:
+            retrieval = await retrieve(
+                question, search, embedder, keep=RETRIEVAL_KEEP, per_list=RETRIEVAL_PER_LIST
+            )
+            retrievals[question] = retrieval
+            return retrieval
+
+        published_results = await evaluate_retrieval(published, retrieve_fn)
+        heldout_results = await evaluate_retrieval(heldout, retrieve_fn)
+        statuses = await PostgresCorpusRepository(engine).status()
+    finally:
+        await engine.dispose()
+
+    checked = [
+        row.last_checked_at for row in statuses if row.current_segments and row.last_checked_at
+    ]
+    run_settings = {
+        "cases": ", ".join(map(str, paths)),
+        "embedding_model": settings.embedding_model,
+        "embedding_dimensions": str(settings.embedding_dimensions),
+        "retrieval": f"keep {RETRIEVAL_KEEP}, {RETRIEVAL_PER_LIST} per ranked list, RRF k = 60",
+    }
+    run = EvalRun(
+        results=tuple(published_results),
+        started_at=started_at,
+        settings=run_settings,
+        corpus_as_of=max(checked).date() if checked else None,
+    )
+    heldout_run = EvalRun(tuple(heldout_results), started_at, run_settings, run.corpus_as_of)
+
+    try:
+        readme = replace_between_markers(README.read_text(), results_table(run))
+    except ValueError as error:
+        print(f"{README}: {error}", file=sys.stderr)
+        return 2
+    README.write_text(readme)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    (RESULTS_DIR / "latest.md").write_text(render_report(run))
+    runs_dir = RESULTS_DIR / "runs"
+    runs_dir.mkdir(exist_ok=True)
+    detail_path = runs_dir / f"{started_at:%Y%m%dT%H%M%SZ}.json"
+    detail_path.write_text(
+        json.dumps(run_detail(run, heldout_run, retrievals), indent=2, default=str) + "\n"
+    )
+
+    print(results_table(run))
+    if include_heldout:
+        print(f"held-out hit rate: {heldout_run.hit_rate:.0%} of {len(heldout_run.scored)} cases")
+    print(f"wrote {RESULTS_DIR / 'latest.md'}, {README} and {detail_path}")
+    return 0
+
+
+def run_detail(
+    run: EvalRun, heldout_run: EvalRun, retrievals: Mapping[str, Retrieval]
+) -> dict[str, object]:
+    """The full record of a run, held-out questions included: for the gitignored runs folder."""
+
+    def cases(results_run: EvalRun, heldout: bool) -> list[dict[str, object]]:
+        return [
+            {
+                "id": result.case.id,
+                "heldout": heldout,
+                "question": result.case.question,
+                "category": result.case.category.value,
+                "expect": result.case.expect.value,
+                "expected_refs": list(result.case.refs),
+                "hit": result.hit,
+                "retrieved": [
+                    {
+                        "ref": found.segment.ref,
+                        "authority": found.segment.authority.value,
+                        "routed": found.routed,
+                        "vector_rank": found.vector_rank,
+                        "text_rank": found.text_rank,
+                    }
+                    for found in retrievals[result.case.question].segments
+                ],
+            }
+            for result in results_run.results
+        ]
+
+    return {
+        "started_at": run.started_at.isoformat(),
+        "settings": dict(run.settings),
+        "corpus_as_of": run.corpus_as_of,
+        "hit_rate": run.hit_rate,
+        "heldout_hit_rate": heldout_run.hit_rate if heldout_run.results else None,
+        "cases": cases(run, heldout=False) + cases(heldout_run, heldout=True),
+    }
 
 
 SNIPPET_CHARS = 80
