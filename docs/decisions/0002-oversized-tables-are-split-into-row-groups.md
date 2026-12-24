@@ -37,9 +37,11 @@ defaults run from a few hundred tokens to about 4k.
 - **The parent keeps the text around the table, its caption and its header row, but no
   rows.** Each row is held once, so full-text search never finds the same row twice.
 - **A row group's ref is the parent ref, `/`, and a slug of the first cell of its first
-  row:** `#search-for-your-cip-code/11-0701`. It is generic, and it stays stable when rows
-  are added elsewhere, where a position number would renumber every later group. When two
-  groups would get the same slug, a position number is added. Since `/` already marks a
+  row:** `#search-for-your-cip-code/agriculture-and-agri-food` (the CIP table's first
+  column is the field-of-study category, not the code). It is generic, and it stays stable
+  when rows are added elsewhere, where a position number would renumber every later group.
+  When two groups would get the same slug, the later one adds its position among the
+  table's row groups: `#search-for-your-cip-code/education-3`. Since `/` already marks a
   child ref, a gold case expecting the parent ref passes when retrieval returns a row group.
 - **Only the Canada.ca parser splits tables.** No law segment comes near the budget (the
   largest, IRPR Schedule 2, is about 10 KB). The Justice Laws parser adopts the same rule if
