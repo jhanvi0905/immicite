@@ -15,6 +15,7 @@ from app.domain.answers import (
     number_citations,
 )
 from app.domain.ports import AnswerModel, Embedder, SegmentSearch, TraceStore
+from app.domain.retrieval import Retrieval
 from app.services.retrieval import retrieve
 
 logger = logging.getLogger(__name__)
@@ -30,13 +31,17 @@ async def ask(
     clock: Callable[[], float] = time.perf_counter,
     traces: TraceStore | None = None,
 ) -> AskResult:
-    """Answer from the retrieved segments. Never raises for a model failure: that is an ERROR.
+    """Answer from the retrieved segments. A retrieval or model failure is an ERROR, not raised.
 
-    Every result, errors included, is recorded in `traces` when one is given.
+    Every result, errors included, is recorded in `traces` when one is given. A failure to
+    record is logged; the result is still returned.
     """
     result = await _answer(question, search, embedder, model, prices, clock)
     if traces is not None:
-        await traces.record(result)
+        try:
+            await traces.record(result)
+        except Exception:  # a lost trace must not lose the answer
+            logger.exception("could not record the trace for this answer")
     return result
 
 
@@ -49,15 +54,13 @@ async def _answer(
     clock: Callable[[], float],
 ) -> AskResult:
     started = clock()
-    retrieval = await retrieve(question, search, embedder)
-    segments = [found.segment for found in retrieval.segments]
     # An error with nothing to show; each outcome below replaces what it has.
     base = AskResult(
         question=question,
         kind=AnswerKind.ERROR,
         parts=(),
         citations=(),
-        retrieval=retrieval,
+        retrieval=Retrieval(question, ()),
         verdict_notice=is_verdict_shaped(question),
         uncited_parts=0,
         usage=None,
@@ -66,9 +69,15 @@ async def _answer(
         error=None,
     )
     try:
+        retrieval = await retrieve(question, search, embedder)
+    except Exception as exc:  # noqa: BLE001  a search or embedder failure is reported, not raised
+        return _failed(base, exc, clock, started)
+    base = replace(base, retrieval=retrieval)
+    segments = [found.segment for found in retrieval.segments]
+    try:
         answer = await model.answer(question, segments)
     except Exception as exc:  # noqa: BLE001  any model failure is reported, not raised
-        return replace(base, error=str(exc) or type(exc).__name__, latency_ms=_ms(clock, started))
+        return _failed(base, exc, clock, started)
 
     def answered(**fields: object) -> AskResult:
         """The result for a call that returned: its usage, cost and latency, plus `fields`."""
@@ -95,6 +104,12 @@ async def _answer(
         citations=citations,
         uncited_parts=count_uncited(parts),
     )
+
+
+def _failed(
+    base: AskResult, exc: Exception, clock: Callable[[], float], started: float
+) -> AskResult:
+    return replace(base, error=str(exc) or type(exc).__name__, latency_ms=_ms(clock, started))
 
 
 def _cost(usage: Usage, prices: Mapping[str, tuple[float, float]]) -> float:
