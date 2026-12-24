@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -143,6 +144,16 @@ class SourceStatus:
     truncated_segments: int
     published_on: date | None
     last_checked_at: datetime | None
+
+
+@dataclass(frozen=True)
+class StoredSegmentText:
+    """A stored segment's id and ref, with the context and body its embedding is made from."""
+
+    id: UUID
+    ref: str
+    context: str
+    body: str
 
 
 # How much of each ancestor's text a context carries: enough to say what a clause completes.

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import ParsedDocument, Source, SourceStatus, StoredSegmentText
 
 
 class IngestAlreadyRunning(Exception):
@@ -81,8 +81,8 @@ class CorpusRepository(Protocol):
         """
         ...
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
-        """Current segments with text but no embedding: (id, ref, context, body)."""
+    async def unembedded_current(self, limit: int) -> list[StoredSegmentText]:
+        """Current segments with text but no embedding."""
         ...
 
     async def set_embeddings(

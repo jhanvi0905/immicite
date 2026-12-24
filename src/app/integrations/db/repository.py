@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import ParsedDocument, Source, SourceStatus, StoredSegmentText
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -276,7 +276,7 @@ class PostgresCorpusRepository:
             )
         return version_id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[StoredSegmentText]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(
@@ -288,7 +288,7 @@ class PostgresCorpusRepository:
                 ),
                 {"limit": limit},
             )
-            return [(id_, ref, context, body) for id_, ref, context, body in rows]
+            return [StoredSegmentText(*row) for row in rows]
 
     async def set_embeddings(
         self, embeddings: Mapping[UUID, list[float]], truncated: Collection[UUID] = ()

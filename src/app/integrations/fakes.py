@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from app.domain.corpus import ParsedDocument, Source, SourceStatus
+from app.domain.corpus import ParsedDocument, Source, SourceStatus, StoredSegmentText
 from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
@@ -153,9 +153,9 @@ class InMemoryCorpusRepository:
         row.last_checked_at = captured_at
         return version.id
 
-    async def unembedded_current(self, limit: int) -> list[tuple[UUID, str, str, str]]:
+    async def unembedded_current(self, limit: int) -> list[StoredSegmentText]:
         missing = [
-            (s.id, s.ref, s.context, s.body)
+            StoredSegmentText(s.id, s.ref, s.context, s.body)
             for source_id in self.rows
             for s in self.current(source_id)
             if s.embedding is None and s.body
