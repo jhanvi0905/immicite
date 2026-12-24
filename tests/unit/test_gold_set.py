@@ -29,3 +29,12 @@ def test_loads_cases_from_every_file_in_order(tmp_path):
 def test_duplicate_ids_across_files_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="duplicate case ids: a1"):
         load_gold_set([write(tmp_path, "a.yaml", "a1"), write(tmp_path, "b.yaml", "a1")])
+
+
+@pytest.mark.parametrize("text", ["", "cases:\n", "questions: []\n"])
+def test_a_file_without_a_list_of_cases_is_rejected_by_name(tmp_path, text):
+    path = tmp_path / "bad.yaml"
+    path.write_text(text)
+
+    with pytest.raises(ValueError, match="bad.yaml: expected a top-level `cases` list"):
+        load_gold_set([path])

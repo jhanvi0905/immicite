@@ -40,6 +40,22 @@ def page_ref(source_slug: str, heading_slugs: tuple[str, ...]) -> str:
     return f"{source_slug}#{'/'.join(heading_slugs)}"
 
 
+# What may follow a ref in the ref of one of its parts (formats above): a nested label,
+# a defined term, or a page subheading.
+_CHILD_SEPARATORS = ("(", "#", "/")
+
+
+def ref_matches(expected: str, retrieved: str) -> bool:
+    """True when the retrieved ref is the expected one or one of its descendant clauses.
+
+    R205(c)(ii) matches R205(c); R205 does not, since it is broader than what was expected.
+    """
+    if retrieved == expected:
+        return True
+    rest = retrieved.removeprefix(expected)
+    return rest != retrieved and rest.startswith(_CHILD_SEPARATORS)
+
+
 CANADA_HOST = "canada.ca"
 JUSTICE_HOST = "laws-lois.justice.gc.ca"
 JUSTICE_HOST_ALIASES = {"laws.justice.gc.ca", "lois-laws.justice.gc.ca", "lois.justice.gc.ca"}

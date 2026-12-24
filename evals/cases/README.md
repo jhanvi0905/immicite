@@ -25,9 +25,14 @@ or coding agent (see `CONTRIBUTING.md`). This file describes the format only.
 - `rules_not_verdict`: the question asks whether a particular person qualifies. The right
   response gives the rules that apply, with citations, and no verdict.
 
+`category` and `expect` must agree: `category: refusal` exactly when `expect: refuse`,
+`category: verdict_shaped` exactly when `expect: rules_not_verdict`, and `expect: answer`
+for every other category. The loader rejects a case that breaks this.
+
 Refs use the formats in `src/app/domain/refs.py`: `R205(c)(ii)` and `A30(1)` for law,
 `R1(1)#term-slug` for a definition, `<page-slug>#<heading-slug>[/<subheading-slug>]` for a
-section of a Canada.ca page. Check each ref against the ingested corpus before committing it.
+section of a Canada.ca page. A ref may not be empty or carry leading or trailing spaces.
+Check each ref against the ingested corpus before committing it.
 
 ## Scoring retrieval
 - An expected ref is matched by the same ref or by one of its descendant clauses:
