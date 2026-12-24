@@ -305,3 +305,142 @@ def test_content_loaded_by_script_is_reported(caplog):
     with caplog.at_level(logging.WARNING):
         parse(SOURCE, PAGE)
     assert caplog.text == ""
+
+
+# ---- Oversized tables become row groups (ADR 0002) ----
+BUDGET = canada_ca.ROW_GROUP_BUDGET
+ROWS_KIND = canada_ca.ROWS_KIND
+
+
+def _rows(count, cells=lambda n: (f"{n:02d}.{n:04d}", f"Invented widget study area number {n}")):
+    return "".join(
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells(n)) + "</tr>" for n in range(count)
+    )
+
+
+def _table_page(table_html, around=""):
+    return f"""<html><body><main><h2>Codes</h2>
+    <p>Find your code below.</p>{around}{table_html}<p>Then read the notes.</p>
+    <h2>Next</h2><p>Then apply.</p></main></body></html>""".encode()
+
+
+def test_an_oversized_table_is_split_into_row_groups_that_repeat_its_header():
+    rows = 400  # about 20,000 characters of rows
+    table = f"<table><thead><tr><th>Code</th><th>Area</th></tr></thead><tbody>{_rows(rows)}</tbody></table>"
+    segments = parse(SOURCE, _table_page(table)).segments
+    groups = [s for s in segments if s.kind == ROWS_KIND]
+
+    assert len(groups) > 1
+    assert all(s.parent_ref == "ircc-services-widget-permit#codes" for s in groups)
+    assert all(s.depth == 1 for s in groups)
+    assert all(s.body.startswith("Code | Area\n") for s in groups)
+    assert all(len(s.body) <= BUDGET for s in groups)
+    data_lines = [line for s in groups for line in s.body.split("\n")[1:]]
+    assert data_lines == [
+        f"{n:02d}.{n:04d} | Invented widget study area number {n}" for n in range(rows)
+    ]
+    # Row groups follow their section, before the next one.
+    refs = [s.ref for s in segments]
+    assert refs.index("ircc-services-widget-permit#next") == len(refs) - 1
+
+
+def test_a_table_without_a_marked_header_repeats_no_row():
+    # The first row looks like a header but is plain <td> cells, so it is treated as data.
+    table = f"<table><tr><td>Code</td><td>Area</td></tr>{_rows(400)}</table>"
+    groups = [s for s in parse(SOURCE, _table_page(table)).segments if s.kind == ROWS_KIND]
+
+    assert len(groups) > 1
+    assert groups[0].body.startswith("Code | Area\n00.0000 | ")
+    assert not any(s.body.startswith("Code | Area") for s in groups[1:])
+    assert sum(s.body.count("Code | Area") for s in groups) == 1
+
+
+def test_a_leading_row_of_th_cells_is_a_marked_header():
+    table = f"<table><tr><th>Code</th><th>Area</th></tr>{_rows(400)}</table>"
+    groups = [s for s in parse(SOURCE, _table_page(table)).segments if s.kind == ROWS_KIND]
+    assert len(groups) > 1
+    assert all(s.body.startswith("Code | Area\n") for s in groups)
+
+
+def test_a_small_table_stays_in_the_body_of_an_oversized_section():
+    small = (
+        "<table><tr><th>Fee</th><th>Amount</th></tr><tr><td>Permit</td><td>$10</td></tr></table>"
+    )
+    big = f"<table><thead><tr><th>Code</th><th>Area</th></tr></thead>{_rows(400)}</table>"
+    segments = parse(SOURCE, _table_page(big, around=small)).segments
+    codes = segments[0]
+
+    assert codes.ref == "ircc-services-widget-permit#codes"
+    assert "Fee | Amount\nPermit | $10" in codes.body
+    assert all("Permit | $10" not in s.body for s in segments if s.kind == ROWS_KIND)
+
+
+def test_a_section_under_the_budget_keeps_its_table_whole():
+    table = f"<table><thead><tr><th>Code</th><th>Area</th></tr></thead>{_rows(20)}</table>"
+    segments = parse(SOURCE, _table_page(table)).segments
+    assert [s.kind for s in segments] == ["section", "section"]
+    assert segments[0].body.count("Invented widget") == 20
+
+
+def test_the_parent_keeps_the_caption_and_header_but_no_rows():
+    table = (
+        "<table><caption>Eligible codes</caption>"
+        f"<thead><tr><th>Code</th><th>Area</th></tr></thead><tbody>{_rows(400)}</tbody></table>"
+    )
+    codes = parse(SOURCE, _table_page(table)).segments[0]
+    assert codes.body == "Find your code below.\nEligible codes\nCode | Area\nThen read the notes."
+
+
+def test_a_row_group_is_named_after_the_first_cell_of_its_first_row():
+    table = f"<table><thead><tr><th>Code</th><th>Area</th></tr></thead>{_rows(400)}</table>"
+    groups = [s for s in parse(SOURCE, _table_page(table)).segments if s.kind == ROWS_KIND]
+    expected = [
+        "ircc-services-widget-permit#codes/"
+        + group.body.split("\n")[1].split(" | ")[0].replace(".", "-")
+        for group in groups
+    ]
+    assert groups[0].ref == "ircc-services-widget-permit#codes/00-0000"
+    assert [s.ref for s in groups] == expected
+
+
+def test_row_groups_whose_first_cells_share_a_slug_get_their_position_number():
+    # Every row starts with the same word, so every group would be named "same".
+    same = _rows(400, cells=lambda n: ("Same", f"Invented widget study area number {n}"))
+    groups = [
+        s
+        for s in parse(SOURCE, _table_page(f"<table>{same}</table>")).segments
+        if s.kind == ROWS_KIND
+    ]
+    assert len(groups) >= 3
+    assert [s.ref.split("/")[-1] for s in groups] == ["same"] + [
+        f"same-{n}" for n in range(2, len(groups) + 1)
+    ]
+
+
+def test_links_in_split_rows_belong_to_their_row_group():
+    rows = _rows(
+        400, cells=lambda n: (f"{n:04d}", f'<a href="/area-{n}.html">Area {n}</a> invented text')
+    )
+    table = f'<table><thead><tr><th><a href="/codes.html">Code</a></th><th>Area</th></tr></thead>{rows}</table>'
+    segments = parse(SOURCE, _table_page(table)).segments
+    groups = [s for s in segments if s.kind == ROWS_KIND]
+    assert [link.text for link in segments[0].links] == ["Code"]
+    assert [link.text for s in groups for link in s.links] == [f"Area {n}" for n in range(400)]
+
+
+def test_a_row_over_the_budget_is_kept_whole_in_its_own_group_and_reported(caplog):
+    long_area = "invented " * (BUDGET // 9 + 10)
+
+    def cells(n):
+        return f"{n:04d}", long_area if n == 200 else f"Invented area number {n}"
+
+    table = f"<table><thead><tr><th>Code</th><th>Area</th></tr></thead>{_rows(400, cells)}</table>"
+    with caplog.at_level(logging.WARNING):
+        groups = [s for s in parse(SOURCE, _table_page(table)).segments if s.kind == ROWS_KIND]
+
+    oversized = [s for s in groups if len(s.body) > BUDGET]
+    assert [s.body for s in oversized] == ["Code | Area\n0200 | " + long_area.strip()]
+    assert all(len(s.body) <= BUDGET for s in groups if s not in oversized)
+    assert oversized[0].ref == "ircc-services-widget-permit#codes/0200"
+    assert "ircc-services-widget-permit#codes/0200" in caplog.text
+    assert "budget" in caplog.text
