@@ -19,6 +19,8 @@ KIND = {0: "section", 1: "subsection"}
 SKIPPED_TAGS = {"nav", "script", "style", "noscript", "template", "form", "button", "h1"}
 # Page furniture inside <main>: invisible headings, the pager, and the "Page details" footer.
 SKIPPED_CLASSES = {"wb-inv", "pagedetails", "mwspagination", "gc-subway"}
+# Pop-up dialogs from the Web Experience Toolkit: lightboxes and overlays. Their headings are body text.
+DIALOG_CLASSES = {"mfp-hide", "modal-dialog", "wb-overlay"}
 BLOCK_TAGS = {
     "p", "div", "section", "article", "ul", "ol", "table", "tr", "details", "summary", "dl",
     "dt", "dd", "h4", "h5", "h6", "blockquote", "figure", "figcaption", "caption", "br", "pre",
@@ -100,13 +102,15 @@ class _Builder:
         # Text above the first heading belongs to the intro.
         self.sections = [self._section(None, PAGE_INTRO_SLUG, None, "intro", None)]
 
-    def walk(self, element: html.HtmlElement, list_depth: int = 0) -> None:
+    def walk(self, element: html.HtmlElement, list_depth: int = 0, in_dialog: bool = False) -> None:
         tag = element.tag
         if not isinstance(tag, str) or self._is_skipped(element):
             return
         if any(name.startswith("data-ajax-") for name in element.attrib):
             self.has_ajax_content = True
-        if tag in HEADING_DEPTH:
+        # A dialog's text stays in the section around it, and its heading starts no section.
+        in_dialog = in_dialog or not DIALOG_CLASSES.isdisjoint(element.get("class", "").split())
+        if tag in HEADING_DEPTH and not in_dialog:
             self._heading(element, HEADING_DEPTH[tag])
             return
 
@@ -116,26 +120,27 @@ class _Builder:
                 self.sections[-1].links.append(link)
 
         if tag in CELL_TAGS:
-            self._emit(" | " + self._cell(element))
+            self._emit(" | " + self._cell(element, in_dialog))
             return
+        is_block = tag in BLOCK_TAGS or tag in HEADING_DEPTH
         if tag == "li":
             self._emit("\n" + "  " * (list_depth - 1) + "- ")
-        elif tag in BLOCK_TAGS:
+        elif is_block:
             self._emit("\n")
         self._emit_text(element.text)
         for child in element:
-            self.walk(child, list_depth + (tag in ("ul", "ol")))
+            self.walk(child, list_depth + (tag in ("ul", "ol")), in_dialog)
             self._emit_text(child.tail)
-        if tag in BLOCK_TAGS:
+        if is_block:
             self._emit("\n")
 
-    def _cell(self, element: html.HtmlElement) -> str:
+    def _cell(self, element: html.HtmlElement, in_dialog: bool) -> str:
         """A table cell on one line, so its row stays one line. Blocks inside are joined by '; '."""
         section = self.sections[-1]
         row_parts, section.parts = section.parts, []
         self._emit_text(element.text)
         for child in element:
-            self.walk(child)
+            self.walk(child, in_dialog=in_dialog)
             self._emit_text(child.tail)
         lines = _clean(section.parts).split("\n")
         section.parts = row_parts

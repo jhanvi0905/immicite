@@ -171,6 +171,36 @@ def test_each_table_row_is_one_line_even_when_cells_hold_blocks():
     assert [link.text for link in approval.links] == ["fee list"]
 
 
+def test_a_lightbox_heading_stays_in_the_body_of_its_section():
+    page = b"""<html><body><main><h2>Apply</h2>
+    <ul><li>a valid card
+      <section id="cards" class="mfp-hide modal-dialog modal-content overlay-def">
+        <header class="modal-header"><h2 class="modal-title">Credit cards</h2></header>
+        <div class="modal-body"><p>We accept Visa.</p></div>
+      </section>
+    </li></ul>
+    <h3>Step 2: Read the guide</h3><p>Read it first.</p>
+    </main></body></html>"""
+    assert [(s.heading_path[1:], s.body) for s in parse(SOURCE, page).segments] == [
+        (("Apply",), "- a valid card\nCredit cards\nWe accept Visa."),
+        (("Apply", "Step 2: Read the guide"), "Read it first."),
+    ]
+
+
+def test_an_overlay_heading_neither_starts_nor_nests_a_segment():
+    page = b"""<html><body><main><p>Apply online.</p>
+    <section id="fee" class="wb-overlay modal-content overlay-def wb-popup-mid">
+      <header class="modal-header"><h3 class="modal-title h2">Biometrics fee</h3></header>
+      <div class="modal-body"><p>The fee is $85.</p></div>
+    </section>
+    <h2>Step 1</h2><p>Gather documents.</p>
+    </main></body></html>"""
+    assert [(s.heading_path[1:], s.body) for s in parse(SOURCE, page).segments] == [
+        ((), "Apply online.\nBiometrics fee\nThe fee is $85."),
+        (("Step 1",), "Gather documents."),
+    ]
+
+
 def test_page_furniture_is_left_out(segments):
     text = " ".join(s.body for s in segments.values())
     for furniture in ("Language selection", "Apply", "On this page", "Date modified", "About this"):
