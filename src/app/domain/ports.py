@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.answers import ModelAnswer
+from app.domain.answers import AskResult, ModelAnswer
 from app.domain.corpus import ParsedDocument, SegmentView, Source, SourceStatus, StoredSegmentText
 
 
@@ -106,6 +106,12 @@ class CorpusRepository(Protocol):
 class AnswerModel(Protocol):
     async def answer(self, question: str, segments: Sequence[SegmentView]) -> ModelAnswer:
         """Answer the question from the segments only, citing them by their index."""
+        ...
+
+
+class TraceStore(Protocol):
+    async def record(self, result: AskResult) -> UUID:
+        """Record an answer, whatever its kind, and return the trace's id."""
         ...
 
 
