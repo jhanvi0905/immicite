@@ -110,3 +110,14 @@ class SegmentSearch(Protocol):
     async def get_many(self, ids: Sequence[UUID]) -> list[SegmentView]:
         """Segments by id, in the order asked for. Unknown ids are dropped."""
         ...
+
+    async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
+        """Current embedded segments nearest the embedding by cosine distance, nearest first."""
+        ...
+
+    async def text_search(self, query: str, limit: int) -> list[UUID]:
+        """Current segments matching any of the query's terms, best match first.
+
+        A query with no searchable terms (only stopwords or punctuation) matches nothing.
+        """
+        ...

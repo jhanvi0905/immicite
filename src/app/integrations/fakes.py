@@ -1,6 +1,8 @@
 """Deterministic in-memory stand-ins for the ports. Used by tests; they touch no network."""
 
 import hashlib
+import math
+import re
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -19,6 +21,44 @@ from app.domain.hashing import text_hash
 from app.domain.ports import IngestAlreadyRunning
 
 EMBEDDING_DIMENSIONS = 1024
+# A few English stopwords, so the fake's text search ignores them as Postgres does.
+STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "if",
+        "in",
+        "is",
+        "it",
+        "may",
+        "of",
+        "on",
+        "or",
+        "say",
+        "says",
+        "the",
+        "this",
+        "to",
+        "was",
+        "what",
+        "when",
+        "which",
+        "who",
+        "will",
+        "with",
+    }
+)
 
 
 class FakeSourceReader:
@@ -255,6 +295,28 @@ class InMemorySegmentSearch:
         }
         return [by_id[id_] for id_ in ids if id_ in by_id]
 
+    async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
+        """Nearest by cosine similarity to the stored fake vectors."""
+        scored = [
+            (_cosine(embedding, segment.embedding), segment.id)
+            for segment in self._current()
+            if segment.embedding is not None
+        ]
+        return [id_ for _, id_ in sorted(scored, key=lambda pair: -pair[0])][:limit]
+
+    async def text_search(self, query: str, limit: int) -> list[UUID]:
+        """Ranked by how many of the query's terms appear in context plus body."""
+        terms = _terms(query)
+        scored = [
+            (len(terms & _terms(segment.context + " " + segment.body)), segment.id)
+            for segment in self._current()
+        ]
+        matched = [pair for pair in scored if pair[0]]
+        return [id_ for _, id_ in sorted(matched, key=lambda pair: -pair[0])][:limit]
+
+    def _current(self) -> list[_Segment]:
+        return [s for row_id in self._repository.rows for s in self._repository.current(row_id)]
+
     @staticmethod
     def _view(row: _SourceRow, version: _Version, segment: _Segment) -> SegmentView:
         return SegmentView(
@@ -270,3 +332,12 @@ class InMemorySegmentSearch:
             last_amended_on=segment.last_amended_on,
             captured_on=version.captured_on,
         )
+
+
+def _terms(text: str) -> set[str]:
+    return {word for word in re.findall(r"\w+", text.lower()) if word not in STOPWORDS}
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    norms = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return sum(x * y for x, y in zip(a, b, strict=True)) / norms if norms else 0.0

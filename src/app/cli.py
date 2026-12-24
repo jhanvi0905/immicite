@@ -1,4 +1,4 @@
-"""Command-line entry point: `immicite ingest`, `embed`, `status` and `show REF`.
+"""Command-line entry point: `immicite ingest`, `embed`, `status`, `show REF` and `search`.
 
 Like main.py, this is a composition root: it wires integrations into services.
 """
@@ -23,6 +23,7 @@ from app.integrations.sources.manifest import load_manifest
 from app.integrations.sources.reader import HttpSourceReader
 from app.integrations.voyage import VoyageEmbedder
 from app.services.ingest import Outcome, embed_missing, flag_truncated, ingest, retire_removed
+from app.services.retrieval import retrieve
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("status", help="show what the corpus holds")
     show_parser = commands.add_parser("show", help="print the current segment with a ref")
     show_parser.add_argument("ref", metavar="REF")
+    search_parser = commands.add_parser("search", help="list the segments retrieved for a question")
+    search_parser.add_argument("question")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -56,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_embed(settings))
     if args.command == "show":
         return asyncio.run(_show(settings, args.ref))
+    if args.command == "search":
+        return asyncio.run(_search(settings, args.question))
     return asyncio.run(_status(settings))
 
 
@@ -100,13 +105,17 @@ async def _ingest(
     return 1 if any(r.outcome is Outcome.FAILED for r in results) else 0
 
 
+def _voyage_embedder(settings: Settings) -> VoyageEmbedder:
+    # Retries absorb the low rate limits of Voyage's free tier.
+    client = voyageai.AsyncClient(api_key=settings.voyage_api_key, max_retries=5)
+    return VoyageEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
+
+
 async def _embed(settings: Settings) -> int:
     if not settings.voyage_api_key:
         print("VOYAGE_API_KEY is not set", file=sys.stderr)
         return 2
-    # Retries absorb the low rate limits of Voyage's free tier.
-    client = voyageai.AsyncClient(api_key=settings.voyage_api_key, max_retries=5)
-    embedder = VoyageEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
+    embedder = _voyage_embedder(settings)
     engine = create_engine(settings.database_url)
     try:
         repository = PostgresCorpusRepository(engine)
@@ -158,6 +167,31 @@ async def _show(settings: Settings, ref: str) -> int:
     print(view.context)
     print()
     print(view.body)
+    return 0
+
+
+async def _search(settings: Settings, question: str) -> int:
+    if not settings.voyage_api_key:
+        print("VOYAGE_API_KEY is not set", file=sys.stderr)
+        return 2
+    engine = create_engine(settings.database_url)
+    try:
+        retrieval = await retrieve(
+            question, PostgresSegmentSearch(engine), _voyage_embedder(settings)
+        )
+    finally:
+        await engine.dispose()
+    print(f"{'#':>2}  {'ref':<32}  {'authority':<26}  {'vector':>6}  {'text':>4}  routed")
+    for position, found in enumerate(retrieval.segments, start=1):
+        segment = found.segment
+        print(
+            f"{position:>2}  {segment.ref:<32}  {segment.authority:<26}  "
+            f"{found.vector_rank or '-':>6}  {found.text_rank or '-':>4}  "
+            f"{'yes' if found.routed else ''}"
+        )
+    if not retrieval.segments:
+        print("no segments found", file=sys.stderr)
+        return 1
     return 0
 
 

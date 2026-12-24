@@ -422,3 +422,40 @@ class PostgresSegmentSearch:
             )
             by_id = {view.id: view for view in map(_segment_view, rows)}
         return [by_id[id_] for id_ in ids if id_ in by_id]
+
+    async def vector_search(self, embedding: list[float], limit: int) -> list[UUID]:
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    """
+                    SELECT id FROM segments
+                    WHERE is_current AND embedding IS NOT NULL
+                    ORDER BY embedding <=> CAST(:embedding AS vector)
+                    LIMIT :limit
+                    """
+                ),
+                {"embedding": _vector(embedding), "limit": limit},
+            )
+            return [row.id for row in rows]
+
+    async def text_search(self, query: str, limit: int) -> list[UUID]:
+        # plainto_tsquery ANDs the terms; a long question would then match nothing, so the
+        # terms are ORed. Only stopwords or punctuation gives an empty query, matching nothing.
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    """
+                    WITH q AS (
+                        SELECT replace(
+                            plainto_tsquery('english', :query)::text, '&', '|'
+                        )::tsquery AS query
+                    )
+                    SELECT id FROM segments, q
+                    WHERE is_current AND tsv @@ q.query
+                    ORDER BY ts_rank_cd(tsv, q.query) DESC, id
+                    LIMIT :limit
+                    """
+                ),
+                {"query": query, "limit": limit},
+            )
+            return [row.id for row in rows]
