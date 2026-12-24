@@ -94,6 +94,20 @@ sources:
     url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/field-of-study.html
     licence: Canada.ca terms and conditions (non-commercial reproduction)
 
+  - title: "Post-graduation work permit: Currently eligible CIP codes"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/field-of-study/currently-eligible.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
+  - title: "Post-graduation work permit: Language test results"
+    authority: public_guidance
+    kind: web_page
+    programs: [pgwp]
+    url: https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada/work/after-graduation/eligibility/language-results.html
+    licence: Canada.ca terms and conditions (non-commercial reproduction)
+
   - title: "Post-graduation work permit: Get the right documents"
     authority: public_guidance
     kind: web_page
