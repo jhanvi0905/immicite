@@ -84,7 +84,11 @@ class GoldCase(BaseModel):
         return self
 
 
-def retrieval_hit(case: GoldCase, retrieved_refs: list[str], k: int = 5) -> bool:
+# How deep in the retrieved refs an expected ref may sit and still count as found.
+HIT_K = 5
+
+
+def retrieval_hit(case: GoldCase, retrieved_refs: list[str], k: int = HIT_K) -> bool:
     """True when every expected ref is matched by one of the first k retrieved refs.
 
     A refusal case with no refs is trivially a hit; retrieval is not scored on it.
@@ -127,7 +131,11 @@ class EvalRun:
         return tuple(result for result in self.results if result.case.refs)
 
     @property
+    def hits(self) -> int:
+        """How many scored cases had every expected ref retrieved."""
+        return sum(result.hit for result in self.scored)
+
+    @property
     def hit_rate(self) -> float:
         """The share of scored cases whose every expected ref was retrieved; 0.0 if none."""
-        scored = self.scored
-        return sum(result.hit for result in scored) / len(scored) if scored else 0.0
+        return self.hits / len(self.scored) if self.scored else 0.0
