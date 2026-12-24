@@ -45,6 +45,9 @@ DOCUMENT = ParsedDocument((SECTION, FIRST, SECOND), date(2020, 1, 1))
 AMENDED = replace(
     DOCUMENT, segments=(SECTION, FIRST, replace(SECOND, body="Students may not work."))
 )
+# The length of R1(1)'s embedding text. "Students may work." is the longer body, so an
+# embedder with this limit finds only R1(2) over it.
+FIRST_TEXT_LENGTH = len("Regulations\nPart 1\nR1(1)\n\nPermits expire.")
 
 
 async def rows(engine, sql: str, **params):
@@ -181,8 +184,7 @@ async def test_unchanged_segments_keep_their_embedding_across_versions(engine, r
 
 
 async def test_status_counts_segments_embedded_truncated(repository):
-    # "Students may work." is the longer body, so only R1(2) is over this limit.
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
     reader = FakeSourceReader({"regs": DOCUMENT})
     await ingest([SOURCE], reader, repository)
     await embed_missing(repository, over_second)
@@ -197,7 +199,7 @@ async def test_status_counts_segments_embedded_truncated(repository):
 
 
 async def test_ingest_records_segments_embedded_truncated(repository):
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
 
     await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
 
@@ -228,7 +230,7 @@ async def test_embedded_segments_are_flagged_truncated_without_embedding_again(r
 async def test_the_status_command_shows_the_truncated_count(
     database_url, repository, monkeypatch, capsys
 ):
-    over_second = FakeEmbedder(limit=len("Regulations\nPart 1\nR1(1)\n\nPermits expire."))
+    over_second = FakeEmbedder(limit=FIRST_TEXT_LENGTH)
     await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository, over_second)
     monkeypatch.setenv("DATABASE_URL", database_url)
 
