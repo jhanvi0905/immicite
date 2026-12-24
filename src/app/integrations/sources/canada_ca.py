@@ -4,6 +4,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from typing import NamedTuple
 
 from lxml import html
 
@@ -27,6 +28,39 @@ BLOCK_TAGS = {
 }  # fmt: skip
 CELL_TAGS = {"td", "th"}
 TABLE_OF_CONTENTS = "on this page"
+# Characters of text a section holds before its large tables are cut into row groups (ADR 0002).
+ROW_GROUP_BUDGET = 6000
+ROWS_KIND = "rows"
+
+
+class _Mark(NamedTuple):
+    """How many parts and links a section held when a row began."""
+
+    parts: int
+    links: int
+
+
+@dataclass
+class _Row:
+    """One table row: the positions of its text and links in its section's parts and links."""
+
+    parts: range
+    links: range
+    is_header: bool
+
+    def text(self, section: "_Section") -> str:
+        return _clean(section.parts[self.parts.start : self.parts.stop])
+
+    def link_items(self, section: "_Section") -> list[ParsedLink]:
+        return section.links[self.links.start : self.links.stop]
+
+
+@dataclass
+class _Table:
+    element: html.HtmlElement
+    start: int
+    end: int = 0
+    rows: list[_Row] = field(default_factory=list)
 
 
 @dataclass
@@ -42,6 +76,7 @@ class _Section:
     parts: list[str] = field(default_factory=list)
     links: list[ParsedLink] = field(default_factory=list)
     has_children: bool = False
+    tables: list[_Table] = field(default_factory=list)
 
 
 def parse(source: Source, raw: bytes, resolver: LinkResolver) -> ParsedDocument:
@@ -54,6 +89,7 @@ def parse(source: Source, raw: bytes, resolver: LinkResolver) -> ParsedDocument:
 
     builder = _Builder(source.slug, source.url, _title(document, source), resolver)
     builder.walk(main)
+    builder.split_tables()
     if builder.has_ajax_content:
         logger.warning("%s: part of the page is loaded by script and was not captured", source.slug)
 
@@ -98,6 +134,7 @@ class _Builder:
         self._title = title
         self._skipped: set[html.HtmlElement] = set()
         self._refs: set[str] = set()
+        self._table: _Table | None = None
         self.has_ajax_content = False
         # Text above the first heading belongs to the intro.
         self.sections = [self._section(None, PAGE_INTRO_SLUG, None, "intro", None)]
@@ -122,6 +159,9 @@ class _Builder:
         if tag in CELL_TAGS:
             self._emit(" | " + self._cell(element, in_dialog))
             return
+        section = self.sections[-1]
+        table = self._open_table(element, section)
+        row_mark = self._row_mark(element, section)
         is_block = tag in BLOCK_TAGS or tag in HEADING_DEPTH
         if tag == "li":
             self._emit("\n" + "  " * (list_depth - 1) + "- ")
@@ -133,6 +173,92 @@ class _Builder:
             self._emit_text(child.tail)
         if is_block:
             self._emit("\n")
+        if row_mark is not None:
+            self._close_row(element, section, row_mark)
+        if table is not None:
+            self._close_table(table, section)
+
+    def _open_table(self, element: html.HtmlElement, section: _Section) -> _Table | None:
+        """Start recording the rows of an outermost table, in case it must be split."""
+        if element.tag != "table" or self._table is not None:
+            return None
+        self._table = _Table(element, start=len(section.parts))
+        return self._table
+
+    def _close_table(self, table: _Table, section: _Section) -> None:
+        self._table = None
+        table.end = len(section.parts)
+        # A heading inside the table started a new section: its rows cannot be cut cleanly.
+        if self.sections[-1] is section:
+            section.tables.append(table)
+
+    def _row_mark(self, element: html.HtmlElement, section: _Section) -> _Mark | None:
+        """Where a row of the recorded table starts. Rows of nested tables are cell text."""
+        if element.tag != "tr" or self._table is None:
+            return None
+        if next(element.iterancestors("table"), None) is not self._table.element:
+            return None
+        return _Mark(len(section.parts), len(section.links))
+
+    def _close_row(self, element: html.HtmlElement, section: _Section, mark: _Mark) -> None:
+        table = self._table
+        if table is None or self.sections[-1] is not section:
+            return
+        parts = range(mark.parts, len(section.parts))
+        links = range(mark.links, len(section.links))
+        table.rows.append(_Row(parts, links, _is_header(element, table)))
+
+    def split_tables(self) -> None:
+        """Cut each oversized table of an oversized section into row groups (ADR 0002).
+
+        The parent keeps the text around the table, its caption and its header row. Each row
+        group holds whole rows, after the header row when the table marks one.
+        """
+        sections = []
+        for section in self.sections:
+            sections.append(section)
+            if len(_clean(section.parts)) > ROW_GROUP_BUDGET:
+                sections.extend(self._row_groups(section))
+        self.sections = sections
+
+    def _row_groups(self, section: _Section) -> list[_Section]:
+        groups: list[_Section] = []
+        dropped_parts: set[int] = set()
+        dropped_links: set[int] = set()
+        for table in section.tables:
+            if len(_clean(section.parts[table.start : table.end])) <= ROW_GROUP_BUDGET:
+                continue
+            header = [line for r in table.rows if r.is_header and (line := r.text(section))]
+            for rows in _pack(section, [r for r in table.rows if not r.is_header], header):
+                groups.append(self._row_group(section, rows, header, len(groups) + 1))
+                for row in rows:
+                    dropped_parts.update(row.parts)
+                    dropped_links.update(row.links)
+        if groups:
+            section.has_children = True
+            section.parts = [p for i, p in enumerate(section.parts) if i not in dropped_parts]
+            section.links = [k for i, k in enumerate(section.links) if i not in dropped_links]
+        return groups
+
+    def _row_group(
+        self, parent: _Section, rows: list[_Row], header: list[str], position: int
+    ) -> _Section:
+        lines = [r.text(parent) for r in rows]
+        slug = slugify(lines[0].split(" | ")[0]) or str(position)
+        if page_ref(self._source_slug, (*parent.slugs, slug)) in self._refs:
+            slug = f"{slug}-{position}"
+        group = self._section(parent, slug, None, ROWS_KIND, None)
+        group.url = parent.url
+        group.parts = ["\n".join([*header, *lines])]
+        group.links = [link for r in rows for link in r.link_items(parent)]
+        # Only a single row larger than the budget gets here: a row is never cut.
+        if len(group.parts[0]) > ROW_GROUP_BUDGET:
+            logger.warning(
+                "%s: a table row is over the %d-character row group budget, kept whole",
+                group.ref,
+                ROW_GROUP_BUDGET,
+            )
+        return group
 
     def _cell(self, element: html.HtmlElement, in_dialog: bool) -> str:
         """A table cell on one line, so its row stays one line. Blocks inside are joined by '; '."""
@@ -208,6 +334,35 @@ class _Builder:
         # Line breaks in the HTML source are formatting; only block tags start a new line.
         if text:
             self._emit(re.sub(r"\s+", " ", text))
+
+
+def _is_header(row: html.HtmlElement, table: _Table) -> bool:
+    """A row the table marks as its header: in <thead>, or a leading row of <th> cells only."""
+    if row.getparent().tag == "thead":
+        return True
+    if table.element.find("thead") is not None or any(not r.is_header for r in table.rows):
+        return False
+    cells = [cell for cell in row if cell.tag in CELL_TAGS]
+    return bool(cells) and all(cell.tag == "th" for cell in cells)
+
+
+def _pack(section: _Section, rows: list[_Row], header: list[str]) -> list[list[_Row]]:
+    """Whole rows in order, as many to a group as fit the budget with the header above them.
+
+    A row that does not fit even alone still gets a group of its own.
+    """
+    groups: list[list[_Row]] = []
+    lines: list[str] = []
+    for row in rows:
+        line = row.text(section)
+        if not line:
+            continue
+        if not groups or len("\n".join([*header, *lines, line])) > ROW_GROUP_BUDGET:
+            groups.append([])
+            lines = []
+        groups[-1].append(row)
+        lines.append(line)
+    return groups
 
 
 def _inline(element: html.HtmlElement) -> str:
