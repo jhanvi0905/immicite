@@ -30,7 +30,10 @@ citation.
   top 30 fused by reciprocal rank fusion, keeping 8. No reranker or query rewriting until the
   gold set shows they are needed.
 - **Answers use Claude's built-in citations.** Segments go in as search results; each answer
-  span names the segment it cites and quotes the exact text. An answer with no citations is
+  span names the segment it cites and quotes the exact text. Each segment is one
+  `search_result` block (official URL as source, ref, authority, source title and date as
+  title, context then body as its text blocks) with citations enabled; each cited span comes
+  back as a `search_result_location` whose `search_result_index` is the segment's position. An answer with no citations is
   turned into a refusal in code. Models: Sonnet 5.5 for answers, Haiku 5.5 for judging,
   Voyage `voyage-3.5` at 1,024 dimensions for embeddings. The answer model is configuration.
 - **Every answer is traced:** retrieved refs and ranks, cited refs, model, tokens, cost and
@@ -64,6 +67,9 @@ citation.
   it could be judged without a working answer path.
 - Model-written context first: costs a model call per segment and is not reproducible; our
   segments already carry the structure it would describe.
+- `document` blocks with custom content for citations: they cite as well, but
+  `search_result` blocks are made for retrieved passages, carry the URL as their source, and
+  number results across the request, which maps straight back to the segments sent.
 - JSON output with refs checked in code: works, but citations then cannot quote the exact
   span, and the API refuses citations and structured output together.
 - Host from day one: hosting proves nothing about retrieval quality and adds cost before the
@@ -81,5 +87,3 @@ citation.
 
 ## Open
 - Which two or three PGWP pages to add.
-- Whether `search_result` blocks or `document` blocks carry the citations best; the docs are
-  checked when the answer step is built.

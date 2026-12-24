@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.answers import ModelAnswer
 from app.domain.corpus import ParsedDocument, SegmentView, Source, SourceStatus, StoredSegmentText
 
 
@@ -100,6 +101,12 @@ class CorpusRepository(Protocol):
         ...
 
     async def status(self) -> list[SourceStatus]: ...
+
+
+class AnswerModel(Protocol):
+    async def answer(self, question: str, segments: Sequence[SegmentView]) -> ModelAnswer:
+        """Answer the question from the segments only, citing them by their index."""
+        ...
 
 
 class SegmentSearch(Protocol):

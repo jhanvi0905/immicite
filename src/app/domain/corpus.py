@@ -25,6 +25,11 @@ class Authority(StrEnum):
     PUBLIC_GUIDANCE = "public_guidance"
 
     @property
+    def label(self) -> str:
+        """How the level is shown in citations: "Regulations", "Officer instructions"."""
+        return self.value.replace("_", " ").capitalize()
+
+    @property
     def rank(self) -> int:
         """1 is the highest authority."""
         return list(Authority).index(self) + 1
