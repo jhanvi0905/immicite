@@ -5,9 +5,21 @@ from uuid import uuid4
 import pytest
 
 from app.cli import main
-from app.domain.corpus import Authority, ParsedDocument, ParsedSegment, Source, SourceKind
+from app.domain.corpus import (
+    Authority,
+    ParsedDocument,
+    ParsedSegment,
+    Source,
+    SourceKind,
+    embedding_text,
+)
 from app.integrations.db.repository import PostgresCorpusRepository, PostgresSegmentSearch
-from app.integrations.fakes import FakeSourceReader, InMemoryCorpusRepository, InMemorySegmentSearch
+from app.integrations.fakes import (
+    FakeEmbedder,
+    FakeSourceReader,
+    InMemoryCorpusRepository,
+    InMemorySegmentSearch,
+)
 from app.services.ingest import ingest
 
 SOURCE = Source(
@@ -81,6 +93,40 @@ async def test_get_many_keeps_the_requested_order(store):
     views = await search.get_many([second.id, uuid4(), first.id])
 
     assert [view.ref for view in views] == ["R1(2)", "R1(1)"]
+
+
+async def test_text_search_ors_the_terms_of_a_long_question(store):
+    repository, search = store
+    await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository)
+    expire = await search.get_current("R1(1)")
+
+    found = await search.text_search("when do zorblat quixit flumph grelk permits vantoo", 10)
+
+    assert found == [expire.id]
+
+
+async def test_text_search_of_stopwords_only_is_empty(store):
+    repository, search = store
+    await ingest([SOURCE], FakeSourceReader({"regs": DOCUMENT}), repository)
+
+    assert await search.text_search("is it?", 10) == []
+
+
+async def test_search_ignores_segments_that_are_not_current(store):
+    repository, search = store
+    reader = FakeSourceReader({"regs": DOCUMENT})
+    await ingest([SOURCE], reader, repository, FakeEmbedder())
+    old = await search.get_current("R1(2)")
+    reader.documents["regs"] = AMENDED
+    await ingest([SOURCE], reader, repository, FakeEmbedder())
+    new = await search.get_current("R1(2)")
+    old_vector = FakeEmbedder.vector(embedding_text(old.context, old.body))
+
+    by_vector = await search.vector_search(old_vector, 10)
+    by_text = await search.text_search("students", 10)
+
+    assert old.id not in by_vector and new.id in by_vector
+    assert by_text == [new.id]
 
 
 def test_show_an_unknown_ref_exits_1(database_url, monkeypatch, capsys):
